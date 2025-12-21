@@ -1,7 +1,7 @@
 /**
  * PitWall Focus - FlowStatusBanner Component
  * 
- * Shows current flow state with F1 racing terminology.
+ * Premium flow status banner with animations and real-time timer.
  */
 import React, { useState, useEffect } from 'react';
 
@@ -28,11 +28,14 @@ function FlowStatusBanner({ isActive, isInFlow, duration, status }) {
     const totalSeconds = Math.floor(minutes * 60);
     const mins = Math.floor(totalSeconds / 60);
     const secs = totalSeconds % 60;
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    return {
+      minutes: mins.toString().padStart(2, '0'),
+      seconds: secs.toString().padStart(2, '0'),
+    };
   };
 
   // Determine banner state
-  let bannerClass = 'flow-status-banner';
+  let bannerClass = 'flow-banner fade-in';
   let statusIcon = '🅿️';
   let statusText = 'Pit Lane';
   let statusDesc = 'Start working to begin your qualifying lap';
@@ -41,28 +44,43 @@ function FlowStatusBanner({ isActive, isInFlow, duration, status }) {
     bannerClass += ' active';
     statusIcon = '🏎️';
     statusText = 'Qualifying Mode';
-    statusDesc = 'Track Clear - DRS Enabled - Notifications deflected';
+    statusDesc = '🟢 Track Clear - DRS Enabled - Notifications deflected';
   } else if (isActive) {
     bannerClass += ' building';
     statusIcon = '🟡';
     statusText = 'Formation Lap';
-    statusDesc = `${30 - Math.floor(currentDuration)} minutes until Qualifying Mode`;
+    const minsRemaining = Math.max(0, 30 - Math.floor(currentDuration));
+    statusDesc = `⏳ ${minsRemaining} minutes until Qualifying Mode`;
   } else {
-    bannerClass += ' inactive';
+    bannerClass += ' idle';
   }
+
+  const time = formatLapTime(currentDuration);
 
   return (
     <div className={bannerClass}>
-      <span className="status-icon">{statusIcon}</span>
-      <div className="status-content">
-        <h2>{status || statusText}</h2>
-        <p>{statusDesc}</p>
-      </div>
-      {isActive && (
-        <div className={`lap-time ${isInFlow ? 'pulsing' : ''}`}>
-          {formatLapTime(currentDuration)}
+      <div className="flow-banner-content">
+        <div className="flow-info">
+          <span className="flow-icon">{statusIcon}</span>
+          <div>
+            <div className="flow-title">{status || statusText}</div>
+            <div className="flow-subtitle">{statusDesc}</div>
+          </div>
         </div>
-      )}
+        
+        {isActive && (
+          <div className="flow-timer">
+            <div className="flow-timer-label">SESSION TIME</div>
+            <div className="flow-timer-value">
+              {time.minutes}
+              <span className="flow-timer-colon">:</span>
+              {time.seconds}
+            </div>
+          </div>
+        )}
+      </div>
+      
+      {isActive && isInFlow && <div className="flow-stripe" />}
     </div>
   );
 }

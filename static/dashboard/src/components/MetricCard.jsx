@@ -1,9 +1,9 @@
 /**
  * PitWall Focus - MetricCard Component
  * 
- * Displays a single metric with icon, value, and optional subtext.
+ * Premium metric card with hover effects and animations.
  */
-import React from 'react';
+import React, { useState } from 'react';
 
 function MetricCard({ 
   label, 
@@ -15,25 +15,36 @@ function MetricCard({
   danger = false,
   className = '',
   large = false,
+  animationDelay = 0,
 }) {
+  const [isHovered, setIsHovered] = useState(false);
+
   const cardClass = [
     'metric-card',
     highlight && 'highlight',
     warning && 'warning',
     danger && 'danger',
+    'fade-in',
     className,
   ].filter(Boolean).join(' ');
 
   return (
-    <div className={cardClass}>
-      <div className="label">
-        {icon && <span style={{ marginRight: '6px' }}>{icon}</span>}
-        {label}
-      </div>
-      <div className={`value ${large ? 'large' : ''}`}>
+    <div 
+      className={cardClass}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      style={{
+        animationDelay: `${animationDelay}s`,
+        transform: isHovered ? 'translateY(-4px)' : 'translateY(0)',
+        transition: 'transform 0.2s ease, box-shadow 0.2s ease',
+      }}
+    >
+      {icon && <div className="metric-icon">{icon}</div>}
+      <div className="metric-label">{label}</div>
+      <div className={`metric-value ${large ? 'large' : ''}`}>
         {value}
       </div>
-      {subtext && <div className="subtext">{subtext}</div>}
+      {subtext && <div className="metric-subtext">{subtext}</div>}
     </div>
   );
 }

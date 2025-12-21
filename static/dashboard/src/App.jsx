@@ -1,12 +1,11 @@
 /**
  * PitWall Focus - Main Dashboard App
  * 
- * F1-themed productivity dashboard for developers and managers.
+ * Premium F1-themed productivity dashboard with modern design.
  */
 import React, { useState, useEffect } from 'react';
 import { invoke, view } from '@forge/bridge';
 import Tabs, { Tab, TabList, TabPanel } from '@atlaskit/tabs';
-import Spinner from '@atlaskit/spinner';
 
 import DeveloperDashboard from './pages/DeveloperDashboard';
 import ManagerDashboard from './pages/ManagerDashboard';
@@ -35,8 +34,8 @@ function App() {
   if (loading) {
     return (
       <div className="loading-container">
-        <Spinner size="large" />
-        <p>Loading Pit Wall...</p>
+        <div className="loading-icon">🏎️</div>
+        <p className="loading-text">Warming up engines...</p>
       </div>
     );
   }

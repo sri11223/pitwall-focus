@@ -1,13 +1,10 @@
 /**
  * PitWall Focus - Developer Dashboard Page
  * 
- * Shows personal race stats, flow metrics, and productivity value.
+ * Premium dashboard with smooth animations and professional design.
  */
 import React, { useState, useEffect } from 'react';
 import { invoke } from '@forge/bridge';
-import Spinner from '@atlaskit/spinner';
-import Button from '@atlaskit/button';
-import Badge from '@atlaskit/badge';
 
 import MetricCard from '../components/MetricCard';
 import FlowStatusBanner from '../components/FlowStatusBanner';
@@ -38,16 +35,15 @@ function DeveloperDashboard() {
 
   useEffect(() => {
     loadDashboard();
-    // Refresh every 30 seconds
     const interval = setInterval(loadDashboard, 30000);
     return () => clearInterval(interval);
   }, []);
 
   if (loading && !data) {
     return (
-      <div className="loading-container" style={{ height: '400px' }}>
-        <Spinner size="large" />
-        <p>Loading your race stats...</p>
+      <div className="loading-container" style={{ height: '500px', background: 'var(--color-background-sunken)' }}>
+        <div className="loading-icon">🏎️</div>
+        <p className="loading-text">Loading your race stats...</p>
       </div>
     );
   }
@@ -58,9 +54,9 @@ function DeveloperDashboard() {
         <div className="icon">⚠️</div>
         <h3>Unable to load dashboard</h3>
         <p>{error}</p>
-        <Button appearance="primary" onClick={loadDashboard}>
+        <button className="btn btn-primary" onClick={loadDashboard}>
           Try Again
-        </Button>
+        </button>
       </div>
     );
   }
@@ -68,7 +64,7 @@ function DeveloperDashboard() {
   const { today, week, records, currentSession, hasSavedContext, savedContext } = data || {};
 
   return (
-    <div className="developer-dashboard slide-in">
+    <div className="developer-dashboard fade-in">
       {/* Flow Status Banner */}
       <FlowStatusBanner
         isActive={currentSession?.isActive}
@@ -83,32 +79,39 @@ function DeveloperDashboard() {
       )}
 
       {/* Today's Stats */}
-      <div className="section-header">
+      <div className="section-header fade-in delay-1">
         <span className="icon">🏁</span>
         <h2>Today's Race Stats</h2>
-        {loading && <Spinner size="small" />}
+        {loading && (
+          <span style={{ marginLeft: 'auto', fontSize: '12px', color: 'var(--color-text-subtlest)' }}>
+            Refreshing...
+          </span>
+        )}
       </div>
 
       <div className="metrics-grid">
         <MetricCard
           label="Qualifying Mode"
-          value={today?.flowTimeFormatted || '0m'}
+          value={today?.flowTimeFormatted || '< 1m'}
           icon="⏱️"
           highlight={today?.flowTime > 120}
           subtext={`${today?.sessions || 0} sessions today`}
+          animationDelay={0.1}
         />
         <MetricCard
           label="Pit Crew Deflections"
           value={today?.blocked || 0}
           icon="🛡️"
           subtext={`${today?.deflectionRate || 0}% blocked`}
+          animationDelay={0.2}
         />
         <MetricCard
           label="Recovery Time Saved"
-          value={today?.timeSavedFormatted || '0m'}
+          value={today?.timeSavedFormatted || '< 1m'}
           icon="⚡"
           highlight
           subtext="23 min per deflection"
+          animationDelay={0.3}
         />
         <MetricCard
           label="Lap Value"
@@ -116,13 +119,14 @@ function DeveloperDashboard() {
           icon="💰"
           highlight
           subtext="Based on $60/hr"
+          animationDelay={0.4}
         />
       </div>
 
       {/* Two Column Layout */}
       <div className="two-column">
         {/* Left: Weekly Trend */}
-        <div>
+        <div className="fade-in delay-2">
           <div className="section-header">
             <span className="icon">📈</span>
             <h2>This Week's Performance</h2>
@@ -131,7 +135,7 @@ function DeveloperDashboard() {
           <div className="metrics-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
             <MetricCard
               label="Total Flow Time"
-              value={week?.flowTimeFormatted || '0m'}
+              value={week?.flowTimeFormatted || '< 1m'}
               icon="🏎️"
             />
             <MetricCard
@@ -141,7 +145,7 @@ function DeveloperDashboard() {
             />
             <MetricCard
               label="Time Saved"
-              value={week?.timeSavedFormatted || '0m'}
+              value={week?.timeSavedFormatted || '< 1m'}
               icon="⏱️"
             />
             <MetricCard
@@ -156,7 +160,7 @@ function DeveloperDashboard() {
         </div>
 
         {/* Right: Personal Records & Recent Activity */}
-        <div>
+        <div className="fade-in delay-3">
           <div className="section-header">
             <span className="icon">🏆</span>
             <h2>Personal Records</h2>
@@ -164,20 +168,20 @@ function DeveloperDashboard() {
 
           <MetricCard
             label="Personal Best - Longest Lap"
-            value={records?.personalBest || '0m'}
+            value={records?.personalBest || '< 1m'}
             icon="🥇"
             highlight
-            className="mb-16"
+            className="mb-24"
           />
 
-          <div className="section-header" style={{ marginTop: '24px' }}>
+          <div className="section-header mt-24">
             <span className="icon">📬</span>
             <h2>Recently Deflected</h2>
           </div>
 
           <div className="notification-list">
             {(data?.recentBlocked || []).length === 0 ? (
-              <div className="empty-state" style={{ padding: '24px' }}>
+              <div className="empty-state" style={{ padding: '32px' }}>
                 <div className="icon">🛡️</div>
                 <p>No interruptions blocked yet today</p>
               </div>
@@ -187,7 +191,9 @@ function DeveloperDashboard() {
                   <span className="notif-icon">🛡️</span>
                   <div className="notif-content">
                     <div className="notif-title">
-                      {notif.issueKey && <Badge>{notif.issueKey}</Badge>}
+                      {notif.issueKey && (
+                        <span className="badge badge-brand">{notif.issueKey}</span>
+                      )}
                     </div>
                     <div className="notif-body">{notif.content}</div>
                     <div className="notif-meta">{notif.reason}</div>
@@ -199,37 +205,81 @@ function DeveloperDashboard() {
         </div>
       </div>
 
-      {/* Flow Percentage Progress */}
-      <div className="section-header" style={{ marginTop: '24px' }}>
+      {/* Flow Progress Bar */}
+      <div className="section-header mt-24 fade-in delay-4">
         <span className="icon">📊</span>
-        <h2>Flow Time Target</h2>
+        <h2>Daily Flow Target</h2>
       </div>
 
-      <div className="metric-card">
-        <div className="label">Daily Flow Percentage (Target: 35%)</div>
+      <div className="metric-card fade-in delay-5" style={{ marginTop: '16px' }}>
+        <div className="metric-label">Daily Flow Percentage (Target: 35%)</div>
         <div style={{ 
-          height: '24px', 
-          background: '#DFE1E6', 
-          borderRadius: '12px',
+          position: 'relative',
+          height: '32px', 
+          background: 'var(--color-background-sunken)', 
+          borderRadius: 'var(--radius-full)',
           overflow: 'hidden',
-          marginTop: '8px'
+          marginTop: '12px',
+          boxShadow: 'inset 0 2px 4px rgba(0,0,0,0.06)',
         }}>
           <div style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
             height: '100%',
             width: `${Math.min(today?.flowPercentage || 0, 100)}%`,
             background: (today?.flowPercentage || 0) >= 35 
-              ? 'linear-gradient(90deg, #00875A, #00A86B)' 
-              : 'linear-gradient(90deg, #FF991F, #FFB800)',
-            borderRadius: '12px',
-            transition: 'width 0.5s ease'
+              ? 'var(--color-success-gradient)' 
+              : 'var(--color-warning-gradient)',
+            borderRadius: 'var(--radius-full)',
+            transition: 'width 0.8s cubic-bezier(0.4, 0, 0.2, 1)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            paddingRight: '12px',
+          }}>
+            <span style={{ 
+              color: 'white', 
+              fontWeight: 700, 
+              fontSize: '12px',
+              textShadow: '0 1px 2px rgba(0,0,0,0.2)',
+            }}>
+              {today?.flowPercentage || 0}%
+            </span>
+          </div>
+          
+          {/* Target marker */}
+          <div style={{
+            position: 'absolute',
+            top: 0,
+            left: '35%',
+            height: '100%',
+            width: '2px',
+            background: 'var(--color-text)',
+            opacity: 0.3,
           }} />
         </div>
-        <div className="subtext" style={{ marginTop: '8px' }}>
-          {today?.flowPercentage || 0}% of your day in flow state
-          {(today?.flowPercentage || 0) >= 35 
-            ? ' - 🏆 Target achieved!' 
-            : ` - ${35 - (today?.flowPercentage || 0)}% to go`
-          }
+        
+        <div className="metric-subtext" style={{ 
+          marginTop: '12px', 
+          display: 'flex', 
+          alignItems: 'center', 
+          justifyContent: 'space-between' 
+        }}>
+          <span>
+            {(today?.flowPercentage || 0) >= 35 
+              ? '🏆 Target achieved! Keep racing!' 
+              : `📈 ${35 - (today?.flowPercentage || 0)}% to go`
+            }
+          </span>
+          <span style={{ 
+            padding: '4px 8px', 
+            background: 'var(--color-background-sunken)', 
+            borderRadius: 'var(--radius-sm)',
+            fontSize: '11px',
+          }}>
+            Target: 35%
+          </span>
         </div>
       </div>
     </div>

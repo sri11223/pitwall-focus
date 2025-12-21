@@ -1,174 +1,198 @@
 /**
- * PitWall Focus - Jira Issue Panel
+ * PitWall Focus - Premium Issue Panel
  * 
- * Full-featured flow status panel with:
- * - Real-time flow tracking
- * - Manual flow controls (Start/Stop Focus)
- * - Context save/restore for interruptions
- * - AI classification testing
- * - Notification deflection stats
+ * Professional, modern UI with Atlassian-inspired design
+ * Smooth animations, micro-interactions, and premium feel
  */
 import React, { useState, useEffect, useCallback } from 'react';
-import { invoke, view } from '@forge/bridge';
-import Spinner from '@atlaskit/spinner';
-import Button from '@atlaskit/button';
-import Lozenge from '@atlaskit/lozenge';
-import TextField from '@atlaskit/textfield';
+import { invoke } from '@forge/bridge';
 
-const styles = {
-  container: {
-    padding: '16px',
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-    maxWidth: '100%',
+// ============================================================================
+// DESIGN TOKENS - Atlassian-inspired professional palette
+// ============================================================================
+const tokens = {
+  colors: {
+    // Primary brand
+    brand: '#0052CC',
+    brandHover: '#0747A6',
+    brandSubtle: '#E9F2FF',
+    
+    // Semantic colors
+    success: '#216E4E',
+    successBold: '#1F845A',
+    successSubtle: '#DCFFF1',
+    
+    warning: '#974F0C',
+    warningBold: '#E2B203',
+    warningSubtle: '#FFF7D6',
+    
+    danger: '#AE2E24',
+    dangerBold: '#CA3521',
+    dangerSubtle: '#FFD5D2',
+    
+    discovery: '#5E4DB2',
+    discoverySubtle: '#F3F0FF',
+    
+    // Neutrals
+    text: '#172B4D',
+    textSubtle: '#44546F',
+    textSubtlest: '#626F86',
+    
+    background: '#FFFFFF',
+    backgroundSunken: '#F7F8F9',
+    backgroundHovered: '#F1F2F4',
+    
+    border: '#091E4224',
+    borderBold: '#758195',
+    
+    // Special gradients
+    flowActive: 'linear-gradient(135deg, #1F845A 0%, #216E4E 100%)',
+    flowBuilding: 'linear-gradient(135deg, #E2B203 0%, #CF9F02 100%)',
+    flowIdle: 'linear-gradient(135deg, #44546F 0%, #2C3E50 100%)',
   },
-  header: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px',
-    marginBottom: '16px',
+  
+  shadows: {
+    sm: '0 1px 3px rgba(9, 30, 66, 0.08)',
+    md: '0 4px 8px rgba(9, 30, 66, 0.08), 0 0 1px rgba(9, 30, 66, 0.08)',
+    lg: '0 8px 16px rgba(9, 30, 66, 0.12), 0 0 1px rgba(9, 30, 66, 0.08)',
+    xl: '0 12px 24px rgba(9, 30, 66, 0.15), 0 0 1px rgba(9, 30, 66, 0.12)',
   },
-  logo: {
-    fontSize: '24px',
+  
+  radius: {
+    sm: '4px',
+    md: '8px',
+    lg: '12px',
+    xl: '16px',
+    full: '9999px',
   },
-  title: {
-    margin: 0,
-    fontSize: '16px',
-    fontWeight: 600,
-  },
-  statusCard: {
-    padding: '16px',
-    borderRadius: '8px',
-    marginBottom: '12px',
-  },
-  statusActive: {
-    background: 'linear-gradient(135deg, #00875A 0%, #00A86B 100%)',
-    color: 'white',
-  },
-  statusBuilding: {
-    background: 'linear-gradient(135deg, #FF991F 0%, #FFB800 100%)',
-    color: '#172B4D',
-  },
-  statusInactive: {
-    background: '#F4F5F7',
-    color: '#172B4D',
-  },
-  lapTime: {
-    fontSize: '32px',
-    fontWeight: 700,
-    fontFamily: 'Monaco, Consolas, monospace',
-    textAlign: 'center',
-    marginTop: '8px',
-  },
-  statsGrid: {
-    display: 'grid',
-    gridTemplateColumns: '1fr 1fr',
-    gap: '8px',
-    marginTop: '12px',
-  },
-  statCard: {
-    background: 'white',
-    border: '1px solid #DFE1E6',
-    borderRadius: '4px',
-    padding: '12px',
-    textAlign: 'center',
-  },
-  statValue: {
-    fontSize: '20px',
-    fontWeight: 700,
-    color: '#172B4D',
-  },
-  statLabel: {
-    fontSize: '11px',
-    color: '#6B778C',
-    textTransform: 'uppercase',
-    marginTop: '4px',
-  },
-  controlsSection: {
-    marginTop: '16px',
-    padding: '12px',
-    background: '#FAFBFC',
-    borderRadius: '8px',
-    border: '1px solid #DFE1E6',
-  },
-  sectionTitle: {
-    fontSize: '12px',
-    fontWeight: 600,
-    color: '#6B778C',
-    textTransform: 'uppercase',
-    marginBottom: '8px',
-  },
-  buttonRow: {
-    display: 'flex',
-    gap: '8px',
-    marginTop: '8px',
-  },
-  contextCard: {
-    marginTop: '12px',
-    padding: '12px',
-    background: '#E3FCEF',
-    borderRadius: '8px',
-    border: '1px solid #ABF5D1',
-  },
-  contextCardWarning: {
-    marginTop: '12px',
-    padding: '12px',
-    background: '#FFFAE6',
-    borderRadius: '8px',
-    border: '1px solid #FFE380',
-  },
-  aiTestSection: {
-    marginTop: '12px',
-    padding: '12px',
-    background: '#EAE6FF',
-    borderRadius: '8px',
-    border: '1px solid #C0B6F2',
-  },
-  aiResult: {
-    marginTop: '8px',
-    padding: '8px',
-    background: 'white',
-    borderRadius: '4px',
-    fontSize: '12px',
-  },
-  message: {
-    padding: '8px 12px',
-    borderRadius: '4px',
-    marginTop: '8px',
-    fontSize: '13px',
-  },
-  successMessage: {
-    background: '#E3FCEF',
-    color: '#006644',
-  },
-  errorMessage: {
-    background: '#FFEBE6',
-    color: '#DE350B',
-  },
-  footer: {
-    marginTop: '16px',
-    textAlign: 'center',
-    fontSize: '12px',
-    color: '#6B778C',
+  
+  spacing: {
+    xs: '4px',
+    sm: '8px',
+    md: '12px',
+    lg: '16px',
+    xl: '20px',
+    xxl: '24px',
   },
 };
 
+// ============================================================================
+// GLOBAL STYLES & ANIMATIONS
+// ============================================================================
+const globalStyles = `
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.6; }
+  }
+  
+  @keyframes shimmer {
+    0% { background-position: -200% 0; }
+    100% { background-position: 200% 0; }
+  }
+  
+  @keyframes gentleFloat {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-3px); }
+  }
+  
+  @keyframes scaleIn {
+    from { opacity: 0; transform: scale(0.95); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  
+  @keyframes slideInRight {
+    from { opacity: 0; transform: translateX(10px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+  
+  @keyframes timerTick {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.4; }
+  }
+`;
+
+// ============================================================================
+// REUSABLE COMPONENTS
+// ============================================================================
+
+// Loading skeleton
+const Skeleton = ({ width = '100%', height = '20px', radius = tokens.radius.md }) => (
+  <div style={{
+    width,
+    height,
+    borderRadius: radius,
+    background: 'linear-gradient(90deg, #f0f0f0 25%, #e0e0e0 50%, #f0f0f0 75%)',
+    backgroundSize: '200% 100%',
+    animation: 'shimmer 1.5s infinite',
+  }} />
+);
+
+// Icon button
+const IconButton = ({ icon, onClick, label, variant = 'default' }) => {
+  const [isHovered, setIsHovered] = useState(false);
+  
+  const variants = {
+    default: {
+      background: isHovered ? tokens.colors.backgroundHovered : 'transparent',
+      color: tokens.colors.textSubtle,
+    },
+    primary: {
+      background: isHovered ? tokens.colors.brandHover : tokens.colors.brand,
+      color: '#fff',
+    },
+  };
+  
+  return (
+    <button
+      onClick={onClick}
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      title={label}
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: '32px',
+        height: '32px',
+        border: 'none',
+        borderRadius: tokens.radius.md,
+        cursor: 'pointer',
+        transition: 'all 0.15s ease',
+        fontSize: '16px',
+        ...variants[variant],
+      }}
+    >
+      {icon}
+    </button>
+  );
+};
+
+// ============================================================================
+// MAIN COMPONENT
+// ============================================================================
 function IssuePanel() {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
-  const [message, setMessage] = useState(null);
-  const [actionLoading, setActionLoading] = useState(false);
-  
-  // AI Test state
-  const [testMessage, setTestMessage] = useState('');
+  const [toast, setToast] = useState(null);
+  const [actionLoading, setActionLoading] = useState(null);
+  const [testInput, setTestInput] = useState('');
   const [aiResult, setAiResult] = useState(null);
   const [aiLoading, setAiLoading] = useState(false);
-
-  const showMessage = (text, isError = false) => {
-    setMessage({ text, isError });
-    setTimeout(() => setMessage(null), 4000);
+  const [showAiTest, setShowAiTest] = useState(false);
+  
+  // Toast notifications
+  const showToast = (message, type = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3500);
   };
-
+  
+  // Data loading
   const loadStatus = useCallback(async () => {
     try {
       setLoading(true);
@@ -176,13 +200,9 @@ function IssuePanel() {
       if (result.success) {
         setData(result.data);
       } else {
-        // Fallback to basic status
-        const basicResult = await invoke('getFlowStatus');
-        if (basicResult.success) {
-          setData(basicResult.data);
-        } else {
-          setError(result.error || basicResult.error);
-        }
+        const fallback = await invoke('getFlowStatus');
+        if (fallback.success) setData(fallback.data);
+        else setError(result.error || fallback.error);
       }
     } catch (err) {
       setError(err.message);
@@ -190,320 +210,900 @@ function IssuePanel() {
       setLoading(false);
     }
   }, []);
-
+  
   useEffect(() => {
     loadStatus();
     const interval = setInterval(loadStatus, 30000);
     return () => clearInterval(interval);
   }, [loadStatus]);
-
-  // Flow control handlers
-  const handleStartFocus = async () => {
-    setActionLoading(true);
+  
+  // Handlers
+  const handleToggleFlow = async (action) => {
+    setActionLoading(action);
     try {
-      const result = await invoke('toggleFlow', { action: 'start' });
+      const result = await invoke('toggleFlow', { action });
       if (result.success) {
-        showMessage('🚦 Focus mode started! Notifications will be deflected.');
+        showToast(action === 'start' ? '🚦 Focus mode activated!' : '🏁 Great session!');
         await loadStatus();
       } else {
-        showMessage(result.error || 'Failed to start focus', true);
+        showToast(result.error || 'Action failed', 'error');
       }
     } catch (err) {
-      showMessage(err.message, true);
+      showToast(err.message, 'error');
     } finally {
-      setActionLoading(false);
+      setActionLoading(null);
     }
   };
-
-  const handleStopFocus = async () => {
-    setActionLoading(true);
-    try {
-      const result = await invoke('toggleFlow', { action: 'stop' });
-      if (result.success) {
-        showMessage('🏁 Focus session ended. Great work!');
-        await loadStatus();
-      } else {
-        showMessage(result.error || 'Failed to stop focus', true);
-      }
-    } catch (err) {
-      showMessage(err.message, true);
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  // Context handlers
+  
   const handleSaveContext = async () => {
-    setActionLoading(true);
+    setActionLoading('save');
     try {
-      const result = await invoke('saveContext', { notes: 'Quick save before interruption' });
+      const result = await invoke('saveContext', {});
       if (result.success) {
-        showMessage('💾 Context saved! Handle your interruption, then restore.');
+        showToast('💾 Context saved successfully!');
         await loadStatus();
       } else {
-        showMessage(result.error || 'Failed to save context', true);
+        showToast(result.error || 'Save failed', 'error');
       }
     } catch (err) {
-      showMessage(err.message, true);
+      showToast(err.message, 'error');
     } finally {
-      setActionLoading(false);
+      setActionLoading(null);
     }
   };
-
+  
   const handleRestoreContext = async () => {
-    setActionLoading(true);
+    setActionLoading('restore');
     try {
       const result = await invoke('restoreContext');
       if (result.success) {
-        showMessage(`🔄 Context restored! Saved ~${result.timeSaved} minutes.`);
+        showToast('🔄 Context restored!');
         await loadStatus();
       } else {
-        showMessage(result.message || 'No context to restore', true);
+        showToast(result.message || 'No context found', 'error');
       }
     } catch (err) {
-      showMessage(err.message, true);
+      showToast(err.message, 'error');
     } finally {
-      setActionLoading(false);
+      setActionLoading(null);
     }
   };
-
-  // AI Test handler
+  
   const handleTestAI = async () => {
+    const message = testInput.trim() || 'Production server is down!';
+    if (!testInput.trim()) setTestInput(message);
+    
     setAiLoading(true);
     setAiResult(null);
+    
     try {
-      const msg = testMessage || 'Production server is down! Users cannot access the system.';
-      const result = await invoke('testAIClassification', { testMessage: msg });
+      const result = await invoke('testAIClassification', { testMessage: message });
       if (result.success) {
         setAiResult(result.classification);
       } else {
-        showMessage(result.error || 'AI test failed', true);
+        showToast(result.error || 'AI test failed', 'error');
       }
     } catch (err) {
-      showMessage(err.message, true);
+      showToast(err.message, 'error');
     } finally {
       setAiLoading(false);
     }
   };
-
-  // Format lap time
-  const formatLapTime = (minutes) => {
-    const totalSeconds = Math.floor((minutes || 0) * 60);
-    const mins = Math.floor(totalSeconds / 60);
-    const secs = totalSeconds % 60;
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  
+  // Formatting
+  const formatDuration = (mins) => {
+    const m = Math.floor(mins || 0);
+    const s = Math.floor(((mins || 0) - m) * 60);
+    return { minutes: m.toString().padStart(2, '0'), seconds: s.toString().padStart(2, '0') };
   };
-
+  
+  // ============================================================================
+  // RENDER: Loading State
+  // ============================================================================
   if (loading && !data) {
     return (
-      <div style={{ ...styles.container, textAlign: 'center', padding: '32px' }}>
-        <Spinner size="medium" />
-        <p style={{ marginTop: '8px', color: '#6B778C' }}>Loading PitWall...</p>
+      <div style={styles.container}>
+        <style>{globalStyles}</style>
+        <div style={styles.loadingState}>
+          <div style={styles.loadingIcon}>🏎️</div>
+          <div style={styles.loadingText}>Starting engines...</div>
+          <div style={styles.loadingBar}>
+            <div style={styles.loadingBarFill} />
+          </div>
+        </div>
       </div>
     );
   }
-
+  
+  // ============================================================================
+  // RENDER: Error State
+  // ============================================================================
   if (error) {
     return (
       <div style={styles.container}>
-        <p style={{ color: '#DE350B' }}>Error: {error}</p>
-        <Button appearance="primary" onClick={loadStatus}>Retry</Button>
+        <style>{globalStyles}</style>
+        <div style={styles.errorState}>
+          <span style={{ fontSize: '48px', marginBottom: '16px' }}>⚠️</span>
+          <h3 style={{ margin: '0 0 8px 0', color: tokens.colors.danger }}>Unable to load</h3>
+          <p style={{ margin: '0 0 16px 0', color: tokens.colors.textSubtle, fontSize: '14px' }}>{error}</p>
+          <button style={styles.button.primary} onClick={loadStatus}>
+            Try Again
+          </button>
+        </div>
       </div>
     );
   }
-
-  const { isInFlow, status, duration, blockedCount, todayFlowFormatted, protection, hasContext, timeSaved } = data || {};
-
-  // Determine status style
-  let statusStyle = styles.statusInactive;
-  let statusIcon = '🅿️';
-  let statusText = 'Pit Lane';
-
-  if (isInFlow) {
-    statusStyle = styles.statusActive;
-    statusIcon = '🏎️';
-    statusText = 'Qualifying Mode';
-  } else if (duration > 0) {
-    statusStyle = styles.statusBuilding;
-    statusIcon = '🟡';
-    statusText = 'Formation Lap';
-  }
-
+  
+  // ============================================================================
+  // EXTRACT DATA
+  // ============================================================================
+  const {
+    isInFlow,
+    duration = 0,
+    blockedCount = 0,
+    todayFlowFormatted = '0m',
+    hasContext,
+    timeSaved = 0,
+  } = data || {};
+  
+  const totalTimeSaved = timeSaved || blockedCount * 23;
+  const dollarValue = Math.round((totalTimeSaved / 60) * 60);
+  const time = formatDuration(duration);
+  
+  // Flow state
+  const flowState = isInFlow ? 'active' : duration > 0 ? 'building' : 'idle';
+  
+  // ============================================================================
+  // RENDER: Main UI
+  // ============================================================================
   return (
     <div style={styles.container}>
-      {/* Header */}
-      <div style={styles.header}>
-        <span style={styles.logo}>🏎️</span>
-        <h3 style={styles.title}>PitWall Focus</h3>
-        {loading && <Spinner size="small" />}
-      </div>
-
-      {/* Message Banner */}
-      {message && (
+      <style>{globalStyles}</style>
+      
+      {/* ======== TOAST NOTIFICATION ======== */}
+      {toast && (
         <div style={{
-          ...styles.message,
-          ...(message.isError ? styles.errorMessage : styles.successMessage),
+          ...styles.toast,
+          background: toast.type === 'error' ? tokens.colors.dangerSubtle : tokens.colors.successSubtle,
+          borderColor: toast.type === 'error' ? tokens.colors.dangerBold : tokens.colors.successBold,
+          color: toast.type === 'error' ? tokens.colors.danger : tokens.colors.success,
         }}>
-          {message.text}
+          {toast.message}
         </div>
       )}
-
-      {/* Status Card */}
-      <div style={{ ...styles.statusCard, ...statusStyle }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span style={{ fontSize: '24px' }}>{statusIcon}</span>
+      
+      {/* ======== HEADER ======== */}
+      <header style={styles.header}>
+        <div style={styles.headerLeft}>
+          <div style={styles.logo}>
+            <span style={{ fontSize: '24px' }}>🏎️</span>
+          </div>
           <div>
-            <div style={{ fontWeight: 600 }}>{status || statusText}</div>
-            <div style={{ fontSize: '12px', opacity: 0.9 }}>{protection || 'Inactive'}</div>
+            <h1 style={styles.headerTitle}>PitWall Focus</h1>
+            <p style={styles.headerSubtitle}>Flow Protection System</p>
           </div>
         </div>
-        {duration > 0 && (
-          <div style={styles.lapTime}>
-            {formatLapTime(duration)}
+        <div style={{
+          ...styles.statusIndicator,
+          background: flowState === 'active' ? tokens.colors.successBold 
+            : flowState === 'building' ? tokens.colors.warningBold 
+            : tokens.colors.textSubtlest,
+        }} />
+      </header>
+      
+      {/* ======== FLOW STATUS CARD ======== */}
+      <div style={{
+        ...styles.flowCard,
+        background: flowState === 'active' ? tokens.colors.flowActive
+          : flowState === 'building' ? tokens.colors.flowBuilding
+          : tokens.colors.flowIdle,
+      }}>
+        <div style={styles.flowCardContent}>
+          <div style={styles.flowInfo}>
+            <div style={styles.flowEmoji}>
+              {flowState === 'active' ? '🏎️' : flowState === 'building' ? '🟡' : '🅿️'}
+            </div>
+            <div>
+              <div style={styles.flowTitle}>
+                {flowState === 'active' ? 'Deep Focus Active' 
+                  : flowState === 'building' ? 'Building Flow...' 
+                  : 'Ready to Focus'}
+              </div>
+              <div style={styles.flowSubtitle}>
+                {flowState === 'active' ? '🟢 All non-urgent notifications blocked'
+                  : flowState === 'building' ? `⏳ ${Math.max(0, 2 - Math.floor(duration))} min until protected`
+                  : 'Start a focus session to protect your flow'}
+              </div>
+            </div>
           </div>
-        )}
-      </div>
-
-      {/* Quick Stats */}
-      <div style={styles.statsGrid}>
-        <div style={styles.statCard}>
-          <div style={styles.statValue}>{blockedCount || 0}</div>
-          <div style={styles.statLabel}>🛡️ Deflected</div>
-        </div>
-        <div style={styles.statCard}>
-          <div style={styles.statValue}>{todayFlowFormatted || '0m'}</div>
-          <div style={styles.statLabel}>⏱️ Today</div>
-        </div>
-        <div style={styles.statCard}>
-          <div style={styles.statValue}>{timeSaved || (blockedCount || 0) * 23}m</div>
-          <div style={styles.statLabel}>⚡ Time Saved</div>
-        </div>
-        <div style={styles.statCard}>
-          <div style={styles.statValue}>${Math.round(((timeSaved || (blockedCount || 0) * 23) / 60) * 60)}</div>
-          <div style={styles.statLabel}>💰 Value</div>
-        </div>
-      </div>
-
-      {/* Flow Controls */}
-      <div style={styles.controlsSection}>
-        <div style={styles.sectionTitle}>🎮 Flow Controls</div>
-        <div style={styles.buttonRow}>
-          {!isInFlow ? (
-            <Button
-              appearance="primary"
-              onClick={handleStartFocus}
-              isLoading={actionLoading}
-              shouldFitContainer
-            >
-              🚦 Start Focus Mode
-            </Button>
-          ) : (
-            <Button
-              appearance="warning"
-              onClick={handleStopFocus}
-              isLoading={actionLoading}
-              shouldFitContainer
-            >
-              🏁 End Focus Session
-            </Button>
+          
+          {(flowState === 'active' || flowState === 'building') && (
+            <div style={styles.timer}>
+              <div style={styles.timerLabel}>SESSION</div>
+              <div style={styles.timerValue}>
+                <span>{time.minutes}</span>
+                <span style={styles.timerColon}>:</span>
+                <span>{time.seconds}</span>
+              </div>
+            </div>
           )}
         </div>
+        
+        {flowState === 'active' && (
+          <div style={styles.flowStripe} />
+        )}
       </div>
-
-      {/* Context Save/Restore */}
-      {hasContext ? (
-        <div style={styles.contextCard}>
-          <div style={styles.sectionTitle}>💾 Saved Context Available</div>
-          <p style={{ fontSize: '13px', margin: '8px 0' }}>
-            You have a saved work context. Restore it to pick up where you left off!
-          </p>
-          <Button
-            appearance="primary"
-            onClick={handleRestoreContext}
-            isLoading={actionLoading}
-            shouldFitContainer
-          >
-            🔄 Restore My Context
-          </Button>
+      
+      {/* ======== STATS GRID ======== */}
+      <div style={styles.statsGrid}>
+        {[
+          { icon: '🛡️', value: blockedCount, label: 'Deflected', color: tokens.colors.brand },
+          { icon: '⏱️', value: todayFlowFormatted, label: 'Focus Time', color: tokens.colors.successBold },
+          { icon: '⚡', value: `${totalTimeSaved}m`, label: 'Time Saved', color: tokens.colors.warningBold },
+          { icon: '💰', value: `$${dollarValue}`, label: 'Value', color: tokens.colors.discoverySubtle, textColor: tokens.colors.discovery },
+        ].map((stat, i) => (
+          <div key={i} style={styles.statCard}>
+            <div style={styles.statIcon}>{stat.icon}</div>
+            <div style={{...styles.statValue, color: stat.textColor || tokens.colors.text }}>{stat.value}</div>
+            <div style={styles.statLabel}>{stat.label}</div>
+          </div>
+        ))}
+      </div>
+      
+      {/* ======== FLOW CONTROLS ======== */}
+      <section style={styles.section}>
+        <div style={styles.sectionHeader}>
+          <span style={styles.sectionIcon}>🎮</span>
+          <span style={styles.sectionTitle}>Flow Controls</span>
         </div>
-      ) : (
-        <div style={styles.contextCardWarning}>
-          <div style={styles.sectionTitle}>🔧 Handle Interruption?</div>
-          <p style={{ fontSize: '13px', margin: '8px 0' }}>
-            Save your context before handling an interruption. Restore it when you're back.
-          </p>
-          <Button
-            appearance="default"
-            onClick={handleSaveContext}
-            isLoading={actionLoading}
-            shouldFitContainer
-          >
-            💾 Save My Context
-          </Button>
+        
+        <div style={styles.buttonGroup}>
+          {flowState !== 'active' ? (
+            <button
+              style={{
+                ...styles.button.primary,
+                opacity: actionLoading === 'start' ? 0.7 : 1,
+              }}
+              onClick={() => handleToggleFlow('start')}
+              disabled={actionLoading}
+            >
+              {actionLoading === 'start' ? (
+                <span style={{ animation: 'pulse 1s infinite' }}>Starting...</span>
+              ) : (
+                <>
+                  <span style={styles.buttonIcon}>🚦</span>
+                  Start Focus Mode
+                </>
+              )}
+            </button>
+          ) : (
+            <button
+              style={{
+                ...styles.button.warning,
+                opacity: actionLoading === 'stop' ? 0.7 : 1,
+              }}
+              onClick={() => handleToggleFlow('stop')}
+              disabled={actionLoading}
+            >
+              {actionLoading === 'stop' ? (
+                <span style={{ animation: 'pulse 1s infinite' }}>Ending...</span>
+              ) : (
+                <>
+                  <span style={styles.buttonIcon}>🏁</span>
+                  End Session
+                </>
+              )}
+            </button>
+          )}
         </div>
-      )}
-
-      {/* AI Classification Test */}
-      <div style={styles.aiTestSection}>
-        <div style={styles.sectionTitle}>🤖 AI Notification Filter Test</div>
-        <TextField
-          placeholder="Enter a notification message to test..."
-          value={testMessage}
-          onChange={(e) => setTestMessage(e.target.value)}
-        />
-        <div style={{ marginTop: '8px' }}>
-          <Button
-            appearance="default"
-            onClick={handleTestAI}
-            isLoading={aiLoading}
-            shouldFitContainer
-          >
-            🧪 Test AI Classification
-          </Button>
+      </section>
+      
+      {/* ======== CONTEXT MANAGER ======== */}
+      <section style={styles.section}>
+        <div style={styles.sectionHeader}>
+          <span style={styles.sectionIcon}>💾</span>
+          <span style={styles.sectionTitle}>Context Manager</span>
         </div>
-        {aiResult && (
-          <div style={styles.aiResult}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontWeight: 600 }}>
-                {aiResult.isUrgent ? '🚩 RED FLAG - Urgent!' : '🛡️ Deflected - Not Urgent'}
-              </span>
-              <Lozenge appearance={aiResult.isUrgent ? 'removed' : 'success'}>
-                {aiResult.decision}
-              </Lozenge>
+        
+        {hasContext ? (
+          <div style={styles.contextCard}>
+            <div style={styles.contextBadge}>
+              <span>✨</span>
+              <span>Saved Context Available</span>
             </div>
-            <div style={{ marginTop: '4px', color: '#6B778C' }}>
-              Confidence: {Math.round(aiResult.confidence * 100)}% | Method: {aiResult.method}
-            </div>
-            <div style={{ marginTop: '4px', fontSize: '11px' }}>
-              {aiResult.reason}
+            <p style={styles.contextText}>
+              Your previous work context is saved. Restore it to continue where you left off.
+            </p>
+            <div style={styles.buttonRow}>
+              <button
+                style={{
+                  ...styles.button.success,
+                  flex: 1,
+                  opacity: actionLoading === 'restore' ? 0.7 : 1,
+                }}
+                onClick={handleRestoreContext}
+                disabled={actionLoading}
+              >
+                <span style={styles.buttonIcon}>🔄</span>
+                Restore
+              </button>
+              <button
+                style={{ ...styles.button.subtle, flex: 1 }}
+                onClick={handleSaveContext}
+                disabled={actionLoading}
+              >
+                <span style={styles.buttonIcon}>💾</span>
+                Save New
+              </button>
             </div>
           </div>
-        )}
-      </div>
-
-      {/* Status Badge */}
-      <div style={{ marginTop: '12px', textAlign: 'center' }}>
-        {isInFlow ? (
-          <Lozenge appearance="success" isBold>
-            🟢 TRACK CLEAR - DRS ENABLED
-          </Lozenge>
-        ) : duration > 0 ? (
-          <Lozenge appearance="moved" isBold>
-            🟡 {2 - Math.floor(duration)}min to Qualifying
-          </Lozenge>
         ) : (
-          <Lozenge appearance="default">
-            Click "Start Focus" to begin
-          </Lozenge>
+          <button
+            style={{
+              ...styles.button.subtle,
+              width: '100%',
+              opacity: actionLoading === 'save' ? 0.7 : 1,
+            }}
+            onClick={handleSaveContext}
+            disabled={actionLoading}
+          >
+            <span style={styles.buttonIcon}>💾</span>
+            Save Current Context
+          </button>
         )}
-      </div>
-
-      {/* Footer */}
-      <div style={styles.footer}>
-        <p>🏆 Every developer deserves a Race Engineer</p>
-      </div>
+      </section>
+      
+      {/* ======== AI TEST (Expandable) ======== */}
+      <section style={styles.section}>
+        <button
+          style={styles.expandableHeader}
+          onClick={() => setShowAiTest(!showAiTest)}
+        >
+          <span style={styles.sectionIcon}>🤖</span>
+          <span style={styles.sectionTitle}>AI Filter Test</span>
+          <span style={{
+            ...styles.expandArrow,
+            transform: showAiTest ? 'rotate(180deg)' : 'rotate(0deg)',
+          }}>
+            ▾
+          </span>
+        </button>
+        
+        {showAiTest && (
+          <div style={styles.aiPanel}>
+            <div style={styles.inputWrapper}>
+              <input
+                type="text"
+                style={styles.input}
+                placeholder="Enter a notification to test..."
+                value={testInput}
+                onChange={(e) => setTestInput(e.target.value)}
+                onKeyPress={(e) => e.key === 'Enter' && handleTestAI()}
+              />
+            </div>
+            
+            <button
+              style={{
+                ...styles.button.discovery,
+                width: '100%',
+                marginTop: '8px',
+                opacity: aiLoading ? 0.7 : 1,
+              }}
+              onClick={handleTestAI}
+              disabled={aiLoading}
+            >
+              {aiLoading ? 'Analyzing...' : '🧪 Test Classification'}
+            </button>
+            
+            {aiResult && (
+              <div style={{
+                ...styles.aiResult,
+                background: aiResult.isUrgent ? tokens.colors.dangerSubtle : tokens.colors.successSubtle,
+                borderColor: aiResult.isUrgent ? tokens.colors.dangerBold : tokens.colors.successBold,
+              }}>
+                <div style={styles.aiResultHeader}>
+                  <span style={{ fontSize: '20px' }}>
+                    {aiResult.isUrgent ? '🚨' : '🛡️'}
+                  </span>
+                  <span style={{
+                    ...styles.aiResultTitle,
+                    color: aiResult.isUrgent ? tokens.colors.danger : tokens.colors.success,
+                  }}>
+                    {aiResult.isUrgent ? 'URGENT - Would Pass Through' : 'Non-Urgent - Would Block'}
+                  </span>
+                </div>
+                
+                <div style={styles.aiResultMeta}>
+                  <span style={{
+                    ...styles.aiTag,
+                    background: aiResult.isUrgent ? tokens.colors.dangerBold : tokens.colors.successBold,
+                  }}>
+                    {aiResult.decision}
+                  </span>
+                  <span style={styles.aiConfidence}>
+                    {Math.round(aiResult.confidence * 100)}% confidence
+                  </span>
+                </div>
+                
+                <p style={styles.aiReason}>{aiResult.reason}</p>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+      
+      {/* ======== FOOTER ======== */}
+      <footer style={styles.footer}>
+        <div style={styles.footerDivider} />
+        <p style={styles.footerText}>🏆 Every developer deserves a Race Engineer</p>
+      </footer>
     </div>
   );
 }
+
+// ============================================================================
+// STYLES
+// ============================================================================
+const styles = {
+  container: {
+    padding: tokens.spacing.lg,
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif',
+    background: tokens.colors.backgroundSunken,
+    minHeight: '100%',
+    boxSizing: 'border-box',
+  },
+  
+  // Loading
+  loadingState: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: '60px 20px',
+    animation: 'fadeIn 0.3s ease',
+  },
+  loadingIcon: {
+    fontSize: '48px',
+    marginBottom: '16px',
+    animation: 'gentleFloat 2s ease-in-out infinite',
+  },
+  loadingText: {
+    fontSize: '14px',
+    fontWeight: 500,
+    color: tokens.colors.textSubtle,
+    marginBottom: '16px',
+  },
+  loadingBar: {
+    width: '120px',
+    height: '4px',
+    background: tokens.colors.backgroundHovered,
+    borderRadius: tokens.radius.full,
+    overflow: 'hidden',
+  },
+  loadingBarFill: {
+    width: '30%',
+    height: '100%',
+    background: tokens.colors.brand,
+    animation: 'shimmer 1s ease-in-out infinite',
+  },
+  
+  // Error
+  errorState: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: '40px 20px',
+    textAlign: 'center',
+    animation: 'fadeIn 0.3s ease',
+  },
+  
+  // Toast
+  toast: {
+    position: 'fixed',
+    top: '12px',
+    left: '50%',
+    transform: 'translateX(-50%)',
+    padding: '10px 20px',
+    borderRadius: tokens.radius.md,
+    border: '1px solid',
+    fontSize: '13px',
+    fontWeight: 600,
+    zIndex: 1000,
+    animation: 'scaleIn 0.2s ease',
+    boxShadow: tokens.shadows.lg,
+  },
+  
+  // Header
+  header: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: tokens.spacing.lg,
+    animation: 'fadeIn 0.3s ease',
+  },
+  headerLeft: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: tokens.spacing.md,
+  },
+  logo: {
+    width: '40px',
+    height: '40px',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    background: tokens.colors.background,
+    borderRadius: tokens.radius.lg,
+    boxShadow: tokens.shadows.sm,
+  },
+  headerTitle: {
+    margin: 0,
+    fontSize: '16px',
+    fontWeight: 700,
+    color: tokens.colors.text,
+    letterSpacing: '-0.3px',
+  },
+  headerSubtitle: {
+    margin: '2px 0 0 0',
+    fontSize: '11px',
+    fontWeight: 500,
+    color: tokens.colors.textSubtlest,
+    textTransform: 'uppercase',
+    letterSpacing: '0.5px',
+  },
+  statusIndicator: {
+    width: '10px',
+    height: '10px',
+    borderRadius: tokens.radius.full,
+    boxShadow: '0 0 0 3px rgba(255,255,255,0.8)',
+  },
+  
+  // Flow Card
+  flowCard: {
+    position: 'relative',
+    borderRadius: tokens.radius.xl,
+    padding: tokens.spacing.xl,
+    marginBottom: tokens.spacing.lg,
+    color: '#fff',
+    overflow: 'hidden',
+    boxShadow: tokens.shadows.lg,
+    animation: 'fadeIn 0.4s ease',
+  },
+  flowCardContent: {
+    position: 'relative',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    zIndex: 1,
+  },
+  flowInfo: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: tokens.spacing.md,
+  },
+  flowEmoji: {
+    fontSize: '36px',
+    textShadow: '0 2px 8px rgba(0,0,0,0.2)',
+  },
+  flowTitle: {
+    fontSize: '18px',
+    fontWeight: 700,
+    marginBottom: '4px',
+  },
+  flowSubtitle: {
+    fontSize: '12px',
+    opacity: 0.9,
+  },
+  timer: {
+    textAlign: 'right',
+  },
+  timerLabel: {
+    fontSize: '9px',
+    fontWeight: 700,
+    letterSpacing: '1.5px',
+    opacity: 0.7,
+    marginBottom: '4px',
+  },
+  timerValue: {
+    display: 'flex',
+    alignItems: 'baseline',
+    gap: '2px',
+    fontSize: '32px',
+    fontWeight: 700,
+    fontFamily: '"SF Mono", Monaco, Consolas, monospace',
+    textShadow: '0 2px 8px rgba(0,0,0,0.2)',
+  },
+  timerColon: {
+    animation: 'timerTick 1s step-end infinite',
+  },
+  flowStripe: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    height: '4px',
+    background: 'repeating-linear-gradient(90deg, #fff 0 10px, transparent 10px 20px)',
+    opacity: 0.4,
+  },
+  
+  // Stats Grid
+  statsGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(4, 1fr)',
+    gap: tokens.spacing.sm,
+    marginBottom: tokens.spacing.lg,
+    animation: 'fadeIn 0.5s ease',
+  },
+  statCard: {
+    background: tokens.colors.background,
+    borderRadius: tokens.radius.lg,
+    padding: '14px 8px',
+    textAlign: 'center',
+    boxShadow: tokens.shadows.sm,
+    border: `1px solid ${tokens.colors.border}`,
+    transition: 'transform 0.2s, box-shadow 0.2s',
+  },
+  statIcon: {
+    fontSize: '18px',
+    marginBottom: '6px',
+  },
+  statValue: {
+    fontSize: '18px',
+    fontWeight: 700,
+    color: tokens.colors.text,
+    marginBottom: '2px',
+  },
+  statLabel: {
+    fontSize: '9px',
+    fontWeight: 600,
+    color: tokens.colors.textSubtlest,
+    textTransform: 'uppercase',
+    letterSpacing: '0.3px',
+  },
+  
+  // Section
+  section: {
+    marginBottom: tokens.spacing.md,
+    animation: 'fadeIn 0.5s ease',
+  },
+  sectionHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: tokens.spacing.sm,
+    marginBottom: tokens.spacing.sm,
+  },
+  sectionIcon: {
+    fontSize: '14px',
+  },
+  sectionTitle: {
+    fontSize: '11px',
+    fontWeight: 700,
+    color: tokens.colors.textSubtle,
+    textTransform: 'uppercase',
+    letterSpacing: '0.8px',
+    flex: 1,
+  },
+  
+  // Expandable
+  expandableHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: tokens.spacing.sm,
+    width: '100%',
+    padding: '10px 12px',
+    border: `1px solid ${tokens.colors.border}`,
+    borderRadius: tokens.radius.md,
+    background: tokens.colors.background,
+    cursor: 'pointer',
+    transition: 'background 0.15s',
+  },
+  expandArrow: {
+    fontSize: '10px',
+    color: tokens.colors.textSubtlest,
+    transition: 'transform 0.2s ease',
+  },
+  
+  // Buttons
+  button: {
+    primary: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: tokens.spacing.sm,
+      width: '100%',
+      padding: '12px 16px',
+      border: 'none',
+      borderRadius: tokens.radius.md,
+      background: tokens.colors.brand,
+      color: '#fff',
+      fontSize: '13px',
+      fontWeight: 600,
+      cursor: 'pointer',
+      transition: 'all 0.15s ease',
+      boxShadow: '0 2px 4px rgba(0, 82, 204, 0.2)',
+    },
+    warning: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: tokens.spacing.sm,
+      width: '100%',
+      padding: '12px 16px',
+      border: 'none',
+      borderRadius: tokens.radius.md,
+      background: tokens.colors.warningBold,
+      color: tokens.colors.text,
+      fontSize: '13px',
+      fontWeight: 600,
+      cursor: 'pointer',
+      transition: 'all 0.15s ease',
+    },
+    success: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: tokens.spacing.sm,
+      padding: '12px 16px',
+      border: 'none',
+      borderRadius: tokens.radius.md,
+      background: tokens.colors.successBold,
+      color: '#fff',
+      fontSize: '13px',
+      fontWeight: 600,
+      cursor: 'pointer',
+      transition: 'all 0.15s ease',
+    },
+    subtle: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: tokens.spacing.sm,
+      padding: '12px 16px',
+      border: `1px solid ${tokens.colors.border}`,
+      borderRadius: tokens.radius.md,
+      background: tokens.colors.background,
+      color: tokens.colors.text,
+      fontSize: '13px',
+      fontWeight: 600,
+      cursor: 'pointer',
+      transition: 'all 0.15s ease',
+    },
+    discovery: {
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: tokens.spacing.sm,
+      padding: '12px 16px',
+      border: 'none',
+      borderRadius: tokens.radius.md,
+      background: tokens.colors.discovery,
+      color: '#fff',
+      fontSize: '13px',
+      fontWeight: 600,
+      cursor: 'pointer',
+      transition: 'all 0.15s ease',
+    },
+  },
+  buttonGroup: {
+    display: 'flex',
+    gap: tokens.spacing.sm,
+  },
+  buttonRow: {
+    display: 'flex',
+    gap: tokens.spacing.sm,
+    marginTop: tokens.spacing.md,
+  },
+  buttonIcon: {
+    fontSize: '14px',
+  },
+  
+  // Context Card
+  contextCard: {
+    padding: tokens.spacing.lg,
+    borderRadius: tokens.radius.lg,
+    background: tokens.colors.successSubtle,
+    border: `1px solid ${tokens.colors.successBold}30`,
+  },
+  contextBadge: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '6px',
+    padding: '4px 12px',
+    borderRadius: tokens.radius.full,
+    background: tokens.colors.successBold,
+    color: '#fff',
+    fontSize: '11px',
+    fontWeight: 700,
+    marginBottom: tokens.spacing.sm,
+  },
+  contextText: {
+    margin: 0,
+    fontSize: '13px',
+    color: tokens.colors.success,
+    lineHeight: 1.5,
+  },
+  
+  // AI Panel
+  aiPanel: {
+    padding: tokens.spacing.md,
+    marginTop: tokens.spacing.sm,
+    borderRadius: tokens.radius.md,
+    background: tokens.colors.background,
+    border: `1px solid ${tokens.colors.border}`,
+    animation: 'scaleIn 0.2s ease',
+  },
+  inputWrapper: {
+    position: 'relative',
+  },
+  input: {
+    width: '100%',
+    padding: '10px 12px',
+    border: `1px solid ${tokens.colors.border}`,
+    borderRadius: tokens.radius.md,
+    fontSize: '13px',
+    outline: 'none',
+    transition: 'border-color 0.15s, box-shadow 0.15s',
+    boxSizing: 'border-box',
+  },
+  aiResult: {
+    marginTop: tokens.spacing.md,
+    padding: tokens.spacing.md,
+    borderRadius: tokens.radius.md,
+    border: '1px solid',
+    animation: 'scaleIn 0.2s ease',
+  },
+  aiResultHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: tokens.spacing.sm,
+    marginBottom: tokens.spacing.sm,
+  },
+  aiResultTitle: {
+    fontSize: '13px',
+    fontWeight: 700,
+  },
+  aiResultMeta: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: tokens.spacing.sm,
+    marginBottom: tokens.spacing.sm,
+  },
+  aiTag: {
+    padding: '3px 8px',
+    borderRadius: tokens.radius.sm,
+    color: '#fff',
+    fontSize: '10px',
+    fontWeight: 700,
+    textTransform: 'uppercase',
+  },
+  aiConfidence: {
+    fontSize: '11px',
+    color: tokens.colors.textSubtle,
+  },
+  aiReason: {
+    margin: 0,
+    fontSize: '12px',
+    color: tokens.colors.textSubtle,
+    lineHeight: 1.5,
+  },
+  
+  // Footer
+  footer: {
+    marginTop: tokens.spacing.xl,
+    animation: 'fadeIn 0.6s ease',
+  },
+  footerDivider: {
+    height: '1px',
+    background: `linear-gradient(90deg, transparent, ${tokens.colors.border}, transparent)`,
+    marginBottom: tokens.spacing.md,
+  },
+  footerText: {
+    margin: 0,
+    textAlign: 'center',
+    fontSize: '11px',
+    color: tokens.colors.textSubtlest,
+  },
+};
 
 export default IssuePanel;

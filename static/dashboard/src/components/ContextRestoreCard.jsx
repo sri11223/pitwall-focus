@@ -1,16 +1,15 @@
 /**
  * PitWall Focus - ContextRestoreCard Component
  * 
- * Shows saved workspace context and allows quick restoration.
+ * Premium context restore card with smooth animations.
  */
 import React, { useState } from 'react';
 import { invoke } from '@forge/bridge';
-import Button from '@atlaskit/button';
-import Spinner from '@atlaskit/spinner';
 
 function ContextRestoreCard({ context }) {
   const [loading, setLoading] = useState(false);
   const [restored, setRestored] = useState(false);
+  const [isHovered, setIsHovered] = useState(false);
 
   const handleRestore = async () => {
     setLoading(true);
@@ -37,7 +36,6 @@ function ContextRestoreCard({ context }) {
   const handleDismiss = async () => {
     try {
       await invoke('clearContext', {});
-      // Force parent to refresh
       window.location.reload();
     } catch (error) {
       console.error('Context dismiss error:', error);
@@ -46,57 +44,94 @@ function ContextRestoreCard({ context }) {
 
   if (restored) {
     return (
-      <div className="context-card" style={{ background: '#E3FCEF', borderColor: '#00875A' }}>
-        <h3>
-          <span>✅</span>
-          Context Restored!
-        </h3>
-        <p>Your workspace has been restored. Recovery time saved: ~21 minutes</p>
+      <div 
+        className="context-card fade-in"
+        style={{
+          background: 'linear-gradient(135deg, #DCFFF1 0%, rgba(220, 255, 241, 0.5) 100%)',
+          borderColor: '#1F845A',
+        }}
+      >
+        <div className="context-header">
+          <span className="context-icon">✅</span>
+          <span className="context-title" style={{ color: '#216E4E' }}>
+            Context Restored Successfully!
+          </span>
+        </div>
+        <p className="context-description" style={{ color: '#216E4E' }}>
+          Your workspace has been restored. Estimated recovery time saved: <strong>~21 minutes</strong>
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="context-card">
-      <h3>
-        <span>💾</span>
-        Saved Context Available
-      </h3>
-      <p>
+    <div 
+      className="context-card scale-in"
+      onMouseEnter={() => setIsHovered(true)}
+      onMouseLeave={() => setIsHovered(false)}
+      style={{
+        transform: isHovered ? 'translateY(-2px)' : 'translateY(0)',
+        boxShadow: isHovered 
+          ? '0 8px 24px rgba(0, 82, 204, 0.15)' 
+          : '0 1px 3px rgba(9, 30, 66, 0.08)',
+        transition: 'transform 0.2s ease, box-shadow 0.2s ease',
+      }}
+    >
+      <div className="context-header">
+        <span className="context-icon">💾</span>
+        <span className="context-title">Saved Context Available</span>
+      </div>
+      
+      <p className="context-description">
         Your last session was interrupted. Restore your workspace to continue where you left off.
       </p>
       
       {context && (
         <>
-          <div className="context-items">
-            {context.summary && (
-              <span className="context-item">
-                📋 {context.summary}
-              </span>
-            )}
+          <div className="context-meta">
+            <span>📋</span>
+            <span>{context.summary || `${context.issueKeys?.length || 0} tickets, ${context.confluencePages?.length || 0} pages`}</span>
           </div>
           
-          <p style={{ fontSize: '13px', color: '#6B778C', margin: '8px 0' }}>
-            Reason: {context.reason || 'Urgent interruption'}
-          </p>
+          {context.reason && (
+            <p style={{ 
+              fontSize: '12px', 
+              color: 'var(--color-text-subtlest)', 
+              margin: '0 0 var(--space-lg) 0',
+              fontStyle: 'italic',
+            }}>
+              Reason: {context.reason}
+            </p>
+          )}
         </>
       )}
 
-      <div style={{ display: 'flex', gap: '8px', marginTop: '12px' }}>
-        <Button 
-          appearance="primary" 
+      <div className="context-actions">
+        <button 
+          className="btn btn-primary"
           onClick={handleRestore}
-          isDisabled={loading}
+          disabled={loading}
+          style={{ flex: 1 }}
         >
-          {loading ? <Spinner size="small" /> : '🔄 Restore Context'}
-        </Button>
-        <Button 
-          appearance="subtle" 
+          {loading ? (
+            <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <span style={{ animation: 'pulse 1s infinite' }}>⏳</span>
+              Restoring...
+            </span>
+          ) : (
+            <>
+              <span>🔄</span>
+              Restore Context
+            </>
+          )}
+        </button>
+        <button 
+          className="btn btn-subtle"
           onClick={handleDismiss}
-          isDisabled={loading}
+          disabled={loading}
         >
           Dismiss
-        </Button>
+        </button>
       </div>
     </div>
   );
