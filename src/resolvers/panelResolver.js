@@ -6,13 +6,89 @@
  */
 
 import Resolver from '@forge/resolver';
-import { getCurrentUser } from '../utils/apiHelpers.js';
-import { getFlowState, getDailyMetrics, getBlockedNotifications } from '../storage/storageService.js';
+import { getCurrentUser, getJiraIssue } from '../utils/apiHelpers.js';
+import { getFlowState, getDailyMetrics, getBlockedNotifications, saveFlowState, saveDailyMetrics, getSavedContext, saveContext, clearSavedContext, getFlowSessions, saveFlowSessions } from '../storage/storageService.js';
 import { TERMINOLOGY, COLORS } from '../utils/constants.js';
 import { formatDuration, getToday } from '../utils/timeUtils.js';
 import { wrapResolver } from '../utils/errors.js';
+import { classifyNotification } from '../core/aiClassifier.js';
 
 const resolver = new Resolver();
+
+// FLOW THRESHOLD: 2 minutes for testing (change to 30 for production)
+const FLOW_THRESHOLD = 2;
+
+/**
+ * Track activity - called when user views the panel
+ */
+async function trackActivity(userId) {
+  const now = Date.now();
+  const today = getToday();
+  
+  console.log('[PitWall] trackActivity called for user:', userId);
+  
+  // Get current flow state
+  let flowState = await getFlowState(userId);
+  
+  console.log('[PitWall] Current flowState:', JSON.stringify(flowState));
+  
+  if (!flowState) {
+    flowState = {
+      session: {
+        isActive: false,
+        startTime: null,
+        lastActivity: null,
+        duration: 0,
+      },
+    };
+  }
+  
+  const lastActivity = flowState.session?.lastActivity || 0;
+  const timeSinceLastActivity = (now - lastActivity) / 1000 / 60; // minutes
+  
+  console.log('[PitWall] Time since last activity:', timeSinceLastActivity, 'minutes');
+  
+  // If last activity was within 5 minutes, continue session
+  if (lastActivity && timeSinceLastActivity < 5) {
+    // Update duration
+    const sessionStart = flowState.session.startTime || now;
+    const duration = Math.floor((now - sessionStart) / 1000 / 60); // minutes
+    
+    flowState.session = {
+      isActive: true,
+      startTime: sessionStart,
+      lastActivity: now,
+      duration: duration,
+    };
+    console.log('[PitWall] Continuing session, duration:', duration);
+  } else {
+    // Start new session
+    flowState.session = {
+      isActive: true,
+      startTime: now,
+      lastActivity: now,
+      duration: 0,
+    };
+    console.log('[PitWall] Starting NEW session');
+  }
+  
+  // Save flow state
+  console.log('[PitWall] Saving flowState:', JSON.stringify(flowState));
+  await saveFlowState(userId, flowState);
+  
+  // Update daily metrics if in flow
+  if (flowState.session.duration >= FLOW_THRESHOLD) {
+    let metrics = await getDailyMetrics(userId);
+    if (!metrics || metrics.date !== today) {
+      metrics = { date: today, totalFlowTime: 0, sessions: 0 };
+    }
+    metrics.totalFlowTime = flowState.session.duration;
+    await saveDailyMetrics(userId, metrics);
+    console.log('[PitWall] Updated metrics:', JSON.stringify(metrics));
+  }
+  
+  return flowState;
+}
 
 /**
  * Get flow status for the issue panel
@@ -25,7 +101,13 @@ resolver.define('getFlowStatus', async ({ context, payload }) => {
     // DEMO MODE: Check if demo is requested
     const demoMode = payload?.demo === true;
     
-    // Get current flow state
+    // TRACK ACTIVITY: This updates flow state when user views panel
+    // Skip tracking in demo mode
+    if (!demoMode) {
+      await trackActivity(userId);
+    }
+    
+    // Get updated flow state
     const flowState = await getFlowState(userId);
     const metrics = await getDailyMetrics(userId);
     const blocked = await getBlockedNotifications(userId);
@@ -36,7 +118,7 @@ resolver.define('getFlowStatus', async ({ context, payload }) => {
     
     // Determine status
     const isInFlow = demoMode || (flowState?.session?.isActive && 
-                     flowState?.session?.duration >= 30);
+                     flowState?.session?.duration >= FLOW_THRESHOLD);
     
     const status = isInFlow 
       ? TERMINOLOGY.flowActive 
@@ -44,14 +126,9 @@ resolver.define('getFlowStatus', async ({ context, payload }) => {
         ? TERMINOLOGY.flowStarting 
         : TERMINOLOGY.flowInactive;
     
-    // For hackathon demo: show some base data even in real mode
-    // In production, remove these fallbacks
-    const realBlockedCount = blocked.length;
-    const realFlowTime = metrics.totalFlowTime || 0;
-    
-    // Demo mode: full simulation, Real mode: show actual (or small sample for empty state)
-    const blockedCount = demoMode ? 12 : (realBlockedCount > 0 ? realBlockedCount : 3);
-    const todayFlowTime = demoMode ? 127 : (realFlowTime > 0 ? realFlowTime : 45);
+    // REAL DATA ONLY - no fake numbers
+    const blockedCount = demoMode ? 12 : blocked.length;
+    const todayFlowTime = demoMode ? 127 : (metrics?.totalFlowTime || 0);
     
     return {
       success: true,
@@ -61,12 +138,13 @@ resolver.define('getFlowStatus', async ({ context, payload }) => {
         statusColor: isInFlow ? COLORS.flowActive : COLORS.neutral,
         duration,
         durationFormatted: formatDuration(duration),
-        lapTime: duration >= 30 ? `${duration} min` : 'Building...',
+        lapTime: duration >= FLOW_THRESHOLD ? `${duration} min` : 'Building...',
         blockedCount,
         todayFlowTime,
         todayFlowFormatted: formatDuration(todayFlowTime),
         protection: isInFlow ? TERMINOLOGY.flowProtection : 'Inactive',
         demoMode,
+        flowThreshold: FLOW_THRESHOLD,
         user: {
           name: user.displayName,
           accountId: userId,
@@ -184,6 +262,211 @@ resolver.define('toggleFlow', async ({ payload, context }) => {
     }
   } catch (error) {
     console.error('[PitWall] toggleFlow error:', error);
+    return {
+      success: false,
+      error: error.message,
+    };
+  }
+});
+
+/**
+ * Save current work context
+ */
+resolver.define('saveContext', async ({ payload, context }) => {
+  try {
+    const user = await getCurrentUser();
+    const userId = user.accountId;
+    const { issueKey, notes } = payload || {};
+    
+    // Get current flow state
+    const flowState = await getFlowState(userId);
+    
+    // Create context object
+    const contextData = {
+      savedAt: new Date().toISOString(),
+      userId,
+      flowDuration: flowState?.session?.duration || 0,
+      issueKey: issueKey || null,
+      notes: notes || '',
+      reason: 'Manual save before interruption',
+    };
+    
+    await saveContext(userId, contextData);
+    
+    console.log('[PitWall] 💾 Context saved for user:', userId);
+    
+    return {
+      success: true,
+      message: '💾 Context saved! You can restore it after handling the interruption.',
+      savedAt: contextData.savedAt,
+    };
+  } catch (error) {
+    console.error('[PitWall] saveContext error:', error);
+    return {
+      success: false,
+      error: error.message,
+    };
+  }
+});
+
+/**
+ * Restore saved context
+ */
+resolver.define('restoreContext', async ({ context }) => {
+  try {
+    const user = await getCurrentUser();
+    const userId = user.accountId;
+    
+    const savedData = await getSavedContext(userId);
+    
+    if (!savedData) {
+      return {
+        success: false,
+        hasContext: false,
+        message: 'No saved context found',
+      };
+    }
+    
+    // Calculate time saved (context switch typically costs 23 minutes)
+    const timeSaved = 23;
+    
+    // Clear the saved context after restore
+    await clearSavedContext(userId);
+    
+    console.log('[PitWall] 🔄 Context restored for user:', userId);
+    
+    return {
+      success: true,
+      hasContext: true,
+      context: savedData,
+      timeSaved,
+      message: `🔄 Context restored! Saved ~${timeSaved} minutes of recovery time.`,
+    };
+  } catch (error) {
+    console.error('[PitWall] restoreContext error:', error);
+    return {
+      success: false,
+      error: error.message,
+    };
+  }
+});
+
+/**
+ * Get saved context status
+ */
+resolver.define('getContextStatus', async ({ context }) => {
+  try {
+    const user = await getCurrentUser();
+    const userId = user.accountId;
+    
+    const savedData = await getSavedContext(userId);
+    
+    return {
+      success: true,
+      hasContext: !!savedData,
+      context: savedData,
+    };
+  } catch (error) {
+    console.error('[PitWall] getContextStatus error:', error);
+    return {
+      success: false,
+      error: error.message,
+    };
+  }
+});
+
+/**
+ * Test AI Classification - Demo the Gemini integration
+ */
+resolver.define('testAIClassification', async ({ payload }) => {
+  try {
+    const { testMessage } = payload || {};
+    
+    const message = testMessage || 'Production server is down! Critical issue needs immediate attention.';
+    
+    console.log('[PitWall] 🤖 Testing AI classification with:', message);
+    
+    const result = await classifyNotification({
+      content: message,
+      priority: 'High',
+      type: 'test',
+    });
+    
+    return {
+      success: true,
+      input: message,
+      classification: {
+        decision: result.decision,
+        confidence: result.confidence,
+        reason: result.reason,
+        method: result.method,
+        isUrgent: result.isUrgent(),
+        displayStatus: result.getDisplayStatus(),
+      },
+    };
+  } catch (error) {
+    console.error('[PitWall] testAIClassification error:', error);
+    return {
+      success: false,
+      error: error.message,
+    };
+  }
+});
+
+/**
+ * Get full panel data with all features
+ */
+resolver.define('getFullPanelData', async ({ context: ctx }) => {
+  try {
+    const user = await getCurrentUser();
+    const userId = user.accountId;
+    
+    // Track activity
+    await trackActivity(userId);
+    
+    // Get all data in parallel
+    const [flowState, metrics, blocked, savedContext] = await Promise.all([
+      getFlowState(userId),
+      getDailyMetrics(userId),
+      getBlockedNotifications(userId),
+      getSavedContext(userId),
+    ]);
+    
+    const duration = flowState?.session?.duration || 0;
+    const isInFlow = flowState?.session?.isActive && duration >= FLOW_THRESHOLD;
+    
+    return {
+      success: true,
+      data: {
+        // Flow status
+        isInFlow,
+        status: isInFlow ? TERMINOLOGY.flowActive : (duration > 0 ? TERMINOLOGY.flowStarting : TERMINOLOGY.flowInactive),
+        duration,
+        lapTime: duration >= FLOW_THRESHOLD ? `${duration} min` : 'Building...',
+        flowThreshold: FLOW_THRESHOLD,
+        
+        // Stats
+        blockedCount: blocked.length,
+        timeSaved: blocked.length * 23,
+        todayFlowTime: metrics?.totalFlowTime || 0,
+        todayFlowFormatted: formatDuration(metrics?.totalFlowTime || 0),
+        
+        // Context
+        hasContext: !!savedContext,
+        savedContext: savedContext,
+        
+        // Protection status
+        protection: isInFlow ? TERMINOLOGY.flowProtection : 'Inactive',
+        
+        // User
+        user: {
+          name: user.displayName,
+          accountId: userId,
+        },
+      },
+    };
+  } catch (error) {
+    console.error('[PitWall] getFullPanelData error:', error);
     return {
       success: false,
       error: error.message,

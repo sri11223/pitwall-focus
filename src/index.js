@@ -9,7 +9,7 @@
 import { panelResolver } from './resolvers/panelResolver.js';
 import { dashboardResolver } from './resolvers/dashboardResolver.js';
 import { flowMonitor } from './resolvers/flowResolver.js';
-import { notificationHandler } from './resolvers/notificationResolver.js';
+import { notificationHandler, issueEventHandler } from './resolvers/notificationResolver.js';
 import { classifyNotificationResolver } from './resolvers/notificationResolver.js';
 import { saveContextResolver, restoreContextResolver } from './resolvers/contextResolver.js';
 
@@ -26,6 +26,9 @@ export {
   
   // Web trigger for notification handling
   notificationHandler,
+  
+  // Jira event trigger handler
+  issueEventHandler,
   
   // Function for notification classification
   classifyNotificationResolver as classifyNotification,

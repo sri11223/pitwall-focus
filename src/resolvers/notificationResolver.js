@@ -119,53 +119,102 @@ export async function notificationHandler(event) {
  * for processing through our system.
  */
 export async function issueEventHandler(event) {
-  console.log('[PitWall] 📋 Issue event received');
+  console.log('[PitWall] 📋 Issue event received:', JSON.stringify(event).substring(0, 500));
   
   try {
-    const { payload } = event;
+    const { payload, context } = event;
     
-    // Skip if no issue data
-    if (!payload?.issue) {
-      return { success: true, skipped: true };
+    // Log the full event structure for debugging
+    console.log('[PitWall] Event type:', event.eventType);
+    console.log('[PitWall] Context:', JSON.stringify(context || {}).substring(0, 200));
+    
+    // Get comment content if this is a comment event
+    let content = '';
+    let issueKey = '';
+    let sender = '';
+    
+    if (payload?.comment) {
+      // Comment event
+      content = payload.comment.body || '';
+      issueKey = payload.issue?.key || '';
+      sender = payload.comment.author?.displayName || 'Unknown';
+      console.log('[PitWall] Comment detected:', content.substring(0, 100));
+    } else if (payload?.issue) {
+      // Issue update event
+      issueKey = payload.issue.key || '';
+      content = payload.issue.fields?.summary || '';
+      sender = payload.user?.displayName || 'Unknown';
+      console.log('[PitWall] Issue update detected:', issueKey);
+    } else {
+      console.log('[PitWall] Unknown event format, skipping');
+      return { success: true, skipped: true, reason: 'Unknown event format' };
     }
     
-    // Parse the event into our notification format
-    const notificationData = parseIssueEvent(payload);
+    // Get the user who should receive this notification
+    // Priority: assignee > reporter > event actor
+    const assigneeId = payload?.issue?.fields?.assignee?.accountId;
+    const reporterId = payload?.issue?.fields?.reporter?.accountId;
+    const actorId = payload?.user?.accountId || payload?.comment?.author?.accountId;
     
-    // Skip self-triggered events
-    if (payload.user?.accountId === payload.issue?.fields?.assignee?.accountId) {
-      return { success: true, skipped: true, reason: 'Self-triggered event' };
+    // Don't process if the actor is the same as assignee (self-triggered)
+    if (actorId && actorId === assigneeId) {
+      console.log('[PitWall] Self-triggered event, skipping');
+      return { success: true, skipped: true, reason: 'Self-triggered' };
     }
     
-    // Get the affected user (assignee)
-    const userId = payload.issue?.fields?.assignee?.accountId;
-    if (!userId) {
-      return { success: true, skipped: true, reason: 'No assignee' };
+    // Get the target user (who should be notified)
+    const targetUserId = assigneeId || reporterId;
+    
+    if (!targetUserId) {
+      console.log('[PitWall] No target user found, skipping');
+      return { success: true, skipped: true, reason: 'No target user' };
     }
     
-    // Create notification
+    console.log('[PitWall] Processing notification for user:', targetUserId);
+    
+    // Create notification object
     const notification = new Notification({
-      ...notificationData,
-      userId,
+      userId: targetUserId,
+      type: payload.comment ? 'comment' : 'issue_update',
+      content: content,
+      issueKey: issueKey,
+      sender: sender,
+      senderAccountId: actorId,
     });
     
     // Get user's flow state
-    const flowState = await getFlowState(userId);
+    const flowState = await getFlowState(targetUserId);
+    const isInFlow = flowState?.session?.isActive && (flowState?.session?.duration >= 2);
     
-    // Process the notification
+    console.log('[PitWall] User flow state:', isInFlow ? 'IN FLOW' : 'NOT IN FLOW');
+    
+    // Process the notification through AI classifier
     const result = await processNotification(notification, flowState);
+    
+    console.log('[PitWall] Classification result:', result.action, result.classification?.decision);
     
     // Store based on result
     if (result.action === 'block') {
-      await addBlockedNotification(userId, notification.toJSON());
+      await addBlockedNotification(targetUserId, {
+        ...notification.toJSON(),
+        blockedAt: new Date().toISOString(),
+        classification: result.classification?.toJSON(),
+      });
+      console.log('[PitWall] 🛡️ Notification BLOCKED and saved');
     } else if (result.classification?.isUrgent()) {
-      await addUrgentNotification(userId, notification.toJSON());
+      await addUrgentNotification(targetUserId, {
+        ...notification.toJSON(),
+        deliveredAt: new Date().toISOString(),
+        classification: result.classification?.toJSON(),
+      });
+      console.log('[PitWall] 🚩 URGENT notification delivered');
     }
     
     return {
       success: true,
       action: result.action,
-      issueKey: notification.issueKey,
+      issueKey: issueKey,
+      classification: result.classification?.decision,
     };
     
   } catch (error) {

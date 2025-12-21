@@ -27,6 +27,20 @@ modules:
         function: dashboardResolver
       route: pitwall-team
 
+  # JIRA EVENT TRIGGERS - Real notification interception
+  trigger:
+    # When someone comments on an issue
+    - key: on-issue-comment
+      function: issueEventHandler
+      events:
+        - avi:jira:created:comment
+
+    # When an issue is updated
+    - key: on-issue-updated
+      function: issueEventHandler
+      events:
+        - avi:jira:updated:issue
+
   # Scheduled Trigger - Flow Detection every 5 minutes
   scheduledTrigger:
     - key: flow-monitor-trigger
@@ -48,6 +62,8 @@ modules:
       handler: index.flowMonitor
     - key: notificationHandler
       handler: index.notificationHandler
+    - key: issueEventHandler
+      handler: index.issueEventHandler
     - key: classifyNotification
       handler: index.classifyNotification
     - key: saveContext
@@ -75,8 +91,8 @@ permissions:
   external:
     fetch:
       backend:
-        - generativelanguage.googleapis.com
-        - api.atlassian.com
+        - address: generativelanguage.googleapis.com
+        - address: api.atlassian.com
 
 app:
   runtime:
