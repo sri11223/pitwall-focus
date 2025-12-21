@@ -1,0 +1,38 @@
+{
+  "name": "pitwall-focus",
+  "version": "1.0.0",
+  "description": "AI-powered productivity shield for developers - Like an F1 Race Engineer protecting driver focus",
+  "main": "src/index.js",
+  "scripts": {
+    "build": "npm run build:dashboard && npm run build:panel",
+    "build:dashboard": "cd static/dashboard && npm run build",
+    "build:panel": "cd static/issue-panel && npm run build",
+    "lint": "eslint src/**/*.js",
+    "test": "jest",
+    "deploy": "forge deploy",
+    "tunnel": "forge tunnel"
+  },
+  "keywords": [
+    "atlassian",
+    "forge",
+    "jira",
+    "confluence",
+    "productivity",
+    "flow-state",
+    "ai",
+    "gemini"
+  ],
+  "author": "PitWall Focus Team",
+  "license": "MIT",
+  "dependencies": {
+    "@forge/api": "^3.0.0",
+    "@forge/resolver": "^1.6.0",
+    "@google/generative-ai": "^0.21.0"
+  },
+  "devDependencies": {
+    "@forge/cli": "^10.0.0",
+    "@forge/lint": "^4.0.0",
+    "eslint": "^8.56.0",
+    "jest": "^29.7.0"
+  }
+}

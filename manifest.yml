@@ -1,0 +1,84 @@
+modules:
+  # Jira Issue Panel - Shows flow status on tickets
+  jira:issuePanel:
+    - key: pitwall-flow-panel
+      title: PitWall Focus
+      icon: resource:issuePanel;icon.svg
+      resource: issuePanel
+      resolver:
+        function: panelResolver
+
+  # Global Page - Developer Dashboard
+  jira:globalPage:
+    - key: pitwall-dashboard
+      title: Pit Wall Dashboard
+      icon: resource:dashboard;icon.svg
+      resource: dashboard
+      resolver:
+        function: dashboardResolver
+      route: pitwall
+
+  # Confluence Global Page - Team Analytics
+  confluence:globalPage:
+    - key: pitwall-team-analytics
+      title: Pit Wall Team Analytics
+      resource: dashboard
+      resolver:
+        function: dashboardResolver
+      route: pitwall-team
+
+  # Scheduled Trigger - Flow Detection every 5 minutes
+  scheduledTrigger:
+    - key: flow-monitor-trigger
+      function: flowMonitor
+      interval: hour
+
+  # Web Trigger - For webhook callbacks
+  webtrigger:
+    - key: notification-webhook
+      function: notificationHandler
+
+  # Functions
+  function:
+    - key: panelResolver
+      handler: index.panelResolver
+    - key: dashboardResolver
+      handler: index.dashboardResolver
+    - key: flowMonitor
+      handler: index.flowMonitor
+    - key: notificationHandler
+      handler: index.notificationHandler
+    - key: classifyNotification
+      handler: index.classifyNotification
+    - key: saveContext
+      handler: index.saveContext
+    - key: restoreContext
+      handler: index.restoreContext
+
+# Resources (UI) - at root level
+resources:
+  - key: dashboard
+    path: static/dashboard/build
+  - key: issuePanel
+    path: static/issue-panel/build
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - manage:jira-project
+    - read:confluence-content.all
+    - read:confluence-user
+    - read:page:confluence
+    - storage:app
+  external:
+    fetch:
+      backend:
+        - generativelanguage.googleapis.com
+        - api.atlassian.com
+
+app:
+  runtime:
+    name: nodejs20.x
+  id: ari:cloud:ecosystem::app/e35985a5-19c5-4449-a7ab-4a6e72eb6081

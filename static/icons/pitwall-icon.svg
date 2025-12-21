@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48">
+  <!-- Background circle -->
+  <circle cx="24" cy="24" r="22" fill="#00875A"/>
+  
+  <!-- Racing car silhouette -->
+  <g fill="white">
+    <!-- Car body -->
+    <ellipse cx="24" cy="26" rx="14" ry="6"/>
+    
+    <!-- Front wing -->
+    <rect x="36" y="24" width="4" height="4" rx="1"/>
+    
+    <!-- Rear wing -->
+    <rect x="8" y="23" width="3" height="6" rx="1"/>
+    
+    <!-- Cockpit -->
+    <ellipse cx="22" cy="25" rx="4" ry="3" fill="#00875A"/>
+    
+    <!-- Driver helmet -->
+    <circle cx="22" cy="24" r="2" fill="white"/>
+    
+    <!-- Wheels -->
+    <circle cx="15" cy="30" r="3" fill="#172B4D"/>
+    <circle cx="33" cy="30" r="3" fill="#172B4D"/>
+    <circle cx="15" cy="30" r="1.5" fill="#6B778C"/>
+    <circle cx="33" cy="30" r="1.5" fill="#6B778C"/>
+  </g>
+  
+  <!-- Speed lines -->
+  <g stroke="white" strokeWidth="1.5" strokeLinecap="round" opacity="0.6">
+    <line x1="6" y1="18" x2="12" y2="18"/>
+    <line x1="4" y1="22" x2="10" y2="22"/>
+    <line x1="6" y1="26" x2="10" y2="26"/>
+  </g>
+  
+  <!-- Shield indicator -->
+  <path d="M40 12 L44 12 L44 18 L42 20 L40 18 Z" fill="#FFD700"/>
+</svg>
