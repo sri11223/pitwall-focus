@@ -1,7 +1,7 @@
 /**
  * PitWall Focus - AI Notification Classifier
  * 
- * Uses Google Gemini to classify notification urgency.
+ * Uses Atlassian Rovo AI (primary) with Google Gemini fallback.
  * Like an F1 Race Engineer filtering radio communications
  * to only interrupt the driver for critical issues.
  */
@@ -10,6 +10,7 @@ import { fetch } from '@forge/api';
 import { AI_CONFIG, TERMINOLOGY } from '../utils/constants.js';
 import { AIClassificationError } from '../utils/errors.js';
 import { retryWithBackoff } from '../utils/errors.js';
+import { invokeRovoClassification } from '../services/rovoService.js';
 
 /**
  * Classification Result
@@ -257,15 +258,37 @@ export function getClassifier() {
 
 /**
  * Classify a notification (main entry point)
+ * Uses Rovo AI as primary, Gemini as fallback
  * 
  * @param {Object} notification - Notification object with content, issueKey, etc.
  * @returns {Promise<ClassificationResult>} Classification result
  */
 export async function classifyNotification(notification) {
+  const content = notification.content || notification.summary || '';
+  
+  // Try Rovo AI first (Atlassian native)
+  try {
+    console.log('[PitWall] Attempting Rovo AI classification...');
+    const rovoResult = await invokeRovoClassification(content, notification.issueKey || '');
+    
+    if (rovoResult.success && rovoResult.classification) {
+      console.log('[PitWall] Rovo classification successful');
+      return new ClassificationResult({
+        decision: rovoResult.classification.isUrgent ? 'URGENT' : 'DEFERRABLE',
+        confidence: rovoResult.classification.confidence,
+        reason: rovoResult.classification.reason,
+        method: 'rovo-ai',
+      });
+    }
+  } catch (rovoError) {
+    console.warn('[PitWall] Rovo AI failed, trying Gemini:', rovoError.message);
+  }
+  
+  // Fallback to Gemini
   const classifier = getClassifier();
   
   if (!classifier.apiKey) {
-    console.warn('[PitWall] No Gemini API key configured, using fallback');
+    console.warn('[PitWall] No Gemini API key configured, using keyword fallback');
     return classifier.fallbackClassification(notification);
   }
   

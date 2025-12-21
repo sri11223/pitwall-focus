@@ -1,4 +1,77 @@
 modules:
+  # =====================================================
+  # ROVO AI AGENT - Atlassian Native AI for Classification
+  # =====================================================
+  rovo:agent:
+    - key: pitwall-focus-agent
+      name: PitWall Focus Agent
+      description: >
+        AI-powered notification classifier that protects developer flow state.
+        Analyzes messages to determine if they're urgent (production issues, security, deadlines)
+        or can wait (routine updates, non-blocking questions).
+      prompt: |
+        You are PitWall Focus Agent - an AI assistant that helps protect developer productivity.
+        
+        Your primary role is to classify notifications and messages to determine if they should 
+        interrupt a developer who is in a deep focus/flow state.
+        
+        ## Classification Rules:
+        
+        **URGENT (should interrupt):**
+        - Production outages or system down situations
+        - Security incidents or breaches
+        - Customer-facing critical bugs
+        - Explicit deadline mentions (today, ASAP, urgent)
+        - Direct requests from leadership with time pressure
+        - Blocking issues for other team members
+        
+        **NOT URGENT (can wait):**
+        - Code review requests (unless blocking)
+        - Meeting reminders or invites
+        - General questions or discussions
+        - Status updates or FYI messages
+        - Documentation updates
+        - Non-critical bug reports
+        
+        ## Response Format:
+        Always respond with a JSON object:
+        {
+          "decision": "URGENT" or "DEFLECT",
+          "confidence": 0.0 to 1.0,
+          "reason": "Brief explanation",
+          "category": "production|security|deadline|blocking|routine|question|update"
+        }
+        
+        ## Context Awareness:
+        - Consider the developer's current project context
+        - Factor in team relationships and reporting structure
+        - Time-sensitive items become more urgent as deadlines approach
+      conversationStarters:
+        - Analyze this notification for urgency
+        - Is this message urgent enough to interrupt focus?
+        - Classify this Jira comment
+        - Should I be interrupted for this?
+      actions:
+        - classify-notification-action
+
+  # Action for Rovo Agent to classify notifications
+  action:
+    - key: classify-notification-action
+      function: rovoClassifier
+      actionVerb: GET
+      description: Classify a notification message for urgency and determine if it should interrupt focus
+      inputs:
+        message:
+          title: Notification Message
+          type: string
+          required: true
+          description: The notification message to classify for urgency
+        context:
+          title: Work Context
+          type: string
+          required: false
+          description: Additional context about the developer's current work
+
   # Jira Issue Panel - Shows flow status on tickets
   jira:issuePanel:
     - key: pitwall-flow-panel
@@ -70,6 +143,9 @@ modules:
       handler: index.saveContext
     - key: restoreContext
       handler: index.restoreContext
+    # Rovo Agent Function
+    - key: rovoClassifier
+      handler: index.rovoClassifier
 
 # Resources (UI) - at root level
 resources:

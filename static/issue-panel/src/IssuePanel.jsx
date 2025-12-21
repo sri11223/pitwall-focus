@@ -560,7 +560,7 @@ function IssuePanel() {
           onClick={() => setShowAiTest(!showAiTest)}
         >
           <span style={styles.sectionIcon}>🤖</span>
-          <span style={styles.sectionTitle}>AI Filter Test</span>
+          <span style={styles.sectionTitle}>Rovo AI Filter Test</span>
           <span style={{
             ...styles.expandArrow,
             transform: showAiTest ? 'rotate(180deg)' : 'rotate(0deg)',
@@ -571,6 +571,21 @@ function IssuePanel() {
         
         {showAiTest && (
           <div style={styles.aiPanel}>
+            {/* Rovo Badge */}
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '8px',
+              marginBottom: '12px',
+              padding: '8px 12px',
+              background: 'linear-gradient(135deg, #5E4DB2 0%, #8777D9 100%)',
+              borderRadius: tokens.radius.md,
+              color: '#fff',
+            }}>
+              <span>✨</span>
+              <span style={{ fontSize: '12px', fontWeight: 600 }}>Powered by Atlassian Rovo AI</span>
+            </div>
+            
             <div style={styles.inputWrapper}>
               <input
                 type="text"
@@ -592,7 +607,7 @@ function IssuePanel() {
               onClick={handleTestAI}
               disabled={aiLoading}
             >
-              {aiLoading ? 'Analyzing...' : '🧪 Test Classification'}
+              {aiLoading ? '🔄 Rovo Analyzing...' : '🧪 Test with Rovo AI'}
             </button>
             
             {aiResult && (
@@ -622,6 +637,17 @@ function IssuePanel() {
                   </span>
                   <span style={styles.aiConfidence}>
                     {Math.round(aiResult.confidence * 100)}% confidence
+                  </span>
+                  {/* Show which AI was used */}
+                  <span style={{
+                    padding: '2px 8px',
+                    borderRadius: tokens.radius.full,
+                    background: '#5E4DB2',
+                    color: '#fff',
+                    fontSize: '10px',
+                    fontWeight: 600,
+                  }}>
+                    {aiResult.method === 'rovo-ai' ? '✨ ROVO' : aiResult.method === 'ai' ? 'GEMINI' : 'KEYWORD'}
                   </span>
                 </div>
                 

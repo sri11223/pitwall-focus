@@ -13,6 +13,9 @@ import { notificationHandler, issueEventHandler } from './resolvers/notification
 import { classifyNotificationResolver } from './resolvers/notificationResolver.js';
 import { saveContextResolver, restoreContextResolver } from './resolvers/contextResolver.js';
 
+// Import Rovo Agent service
+import { rovoClassifier } from './services/rovoService.js';
+
 // Export all resolvers for Forge
 export {
   // Panel resolver for Jira issue panel
@@ -36,7 +39,10 @@ export {
   // Context management functions
   saveContextResolver as saveContext,
   restoreContextResolver as restoreContext,
+  
+  // Rovo Agent classifier
+  rovoClassifier,
 };
 
 // Log on cold start
-console.log('[PitWall Focus] 🏎️ App loaded - Ready to protect your focus!');
+console.log('[PitWall Focus] 🏎️ App loaded with Rovo AI - Ready to protect your focus!');
