@@ -6,8 +6,8 @@
  */
 
 import Resolver from '@forge/resolver';
-import { getCurrentUser, getJiraIssue } from '../utils/apiHelpers.js';
-import { getFlowState, getDailyMetrics, getBlockedNotifications, saveFlowState, saveDailyMetrics, getSavedContext, saveContext, clearSavedContext, getFlowSessions, saveFlowSessions } from '../storage/storageService.js';
+import { getCurrentUser, getJiraIssue, getIssueFullContext, getWhatsNext, logWorkTime, addIssueComment, transitionIssue, getAvailableTransitions } from '../utils/apiHelpers.js';
+import { getFlowState, getDailyMetrics, getBlockedNotifications, saveFlowState, saveDailyMetrics, getSavedContext, saveContext, clearSavedContext, getFlowSessions, saveFlowSessions, updateTeamMetrics } from '../storage/storageService.js';
 import { TERMINOLOGY, COLORS } from '../utils/constants.js';
 import { formatDuration, getToday } from '../utils/timeUtils.js';
 import { wrapResolver } from '../utils/errors.js';
@@ -216,53 +216,188 @@ resolver.define('toggleFlow', async ({ payload, context }) => {
   try {
     const user = await getCurrentUser();
     const userId = user.accountId;
+    const { action, issueKey } = payload; // 'start' or 'stop', optional issueKey
     
-    const currentState = await getFlowState(userId);
-    const { action } = payload; // 'start' or 'stop'
+    // Get current state for this specific issue (or global if no issueKey)
+    const currentState = await getFlowState(userId, issueKey);
+    
+    console.log('[PitWall] toggleFlow called:', action, 'for user:', userId, 'issue:', issueKey || 'global');
     
     if (action === 'start') {
-      // Manual flow start
+      // Manual flow start for this issue
+      const now = Date.now();
       const newState = {
         session: {
           isActive: true,
-          startTime: new Date().toISOString(),
+          startTime: now,
+          lastActivity: now,
           duration: 0,
           product: 'manual',
           activityScore: 0,
+          issueKey: issueKey || null, // Track which issue this is for
         },
-        lastActivityTime: Date.now(),
+        lastActivityTime: now,
       };
       
-      await saveFlowState(userId, newState);
+      await saveFlowState(userId, newState, issueKey);
+      console.log('[PitWall] Flow started successfully for issue:', issueKey || 'global');
+      
+      // Auto-transition to "In Progress" if requested
+      let transitionResult = null;
+      if (issueKey && payload.autoTransition) {
+        transitionResult = await transitionIssue(issueKey, 'progress');
+      }
       
       return {
         success: true,
         message: `${TERMINOLOGY.startFlow} - Flow protection started!`,
         isInFlow: true,
+        issueKey,
+        transitionResult,
       };
     } else {
-      // Manual flow stop
-      if (currentState?.session) {
-        // Save session to history
-        const sessions = await getFlowSessions(userId);
-        sessions.push({
-          ...currentState.session,
-          endTime: new Date().toISOString(),
-          isActive: false,
-        });
-        await saveFlowSessions(userId, sessions);
+      // Manual flow stop - save proper ended state, not null
+      console.log('[PitWall] Ending flow session for issue:', issueKey || 'global');
+      
+      // Calculate session duration
+      const sessionDuration = currentState?.session?.startTime 
+        ? Math.round((Date.now() - currentState.session.startTime) / 1000 / 60) // in minutes
+        : 0;
+      
+      // AUTO-LOG WORK TIME if we have an issue and duration > 0
+      let workLogResult = null;
+      if (issueKey && sessionDuration >= 1 && payload.autoLogTime !== false) {
+        const comment = `⏱️ Focus session via PitWall (${sessionDuration} min)`;
+        workLogResult = await logWorkTime(issueKey, sessionDuration, comment);
+        console.log('[PitWall] Auto-logged work time:', workLogResult);
       }
       
-      await saveFlowState(userId, null);
+      if (currentState?.session) {
+        // Save session to history
+        try {
+          const sessions = await getFlowSessions(userId);
+          sessions.push({
+            ...currentState.session,
+            endTime: Date.now(),
+            isActive: false,
+            issueKey: issueKey || null,
+            duration: sessionDuration,
+            workLogged: workLogResult?.success || false,
+          });
+          await saveFlowSessions(userId, sessions);
+          
+          // UPDATE TEAM METRICS with user's data
+          const blocked = await getBlockedNotifications(userId);
+          const metrics = await getDailyMetrics(userId);
+          const user = await getCurrentUser();
+          await updateTeamMetrics(userId, {
+            name: user.displayName,
+            totalFlowTime: (metrics?.totalFlowTime || 0) + sessionDuration,
+            blockedCount: blocked.length,
+            timeSaved: blocked.length * 23,
+            sessionsToday: sessions.length,
+            lastSession: {
+              duration: sessionDuration,
+              endTime: Date.now(),
+              issueKey: issueKey,
+            },
+          });
+          console.log('[PitWall] Updated team metrics for user:', userId);
+        } catch (err) {
+          console.log('[PitWall] Could not save session/team data:', err.message);
+        }
+      }
+      
+      // Set to inactive state (not null)
+      const endedState = {
+        session: {
+          isActive: false,
+          startTime: null,
+          lastActivity: null,
+          duration: 0,
+        },
+      };
+      
+      // Clear BOTH global and issue-specific flow states
+      await saveFlowState(userId, endedState, issueKey);
+      await saveFlowState(userId, endedState); // Also clear global state
+      console.log('[PitWall] Flow ended successfully for issue:', issueKey || 'global');
       
       return {
         success: true,
-        message: `${TERMINOLOGY.endFlow} - Flow session ended`,
+        message: workLogResult?.success 
+          ? `${TERMINOLOGY.endFlow} - ${sessionDuration}m logged to ${issueKey}!`
+          : `${TERMINOLOGY.endFlow} - Flow session ended`,
         isInFlow: false,
+        issueKey,
+        sessionDuration,
+        workLogResult,
       };
     }
   } catch (error) {
     console.error('[PitWall] toggleFlow error:', error);
+    return {
+      success: false,
+      error: error.message,
+    };
+  }
+});
+
+/**
+ * Simulate a deflected notification (for testing/demos)
+ * In production, this happens automatically when events occur during focus mode
+ */
+resolver.define('simulateDeflection', async ({ payload, context }) => {
+  try {
+    const user = await getCurrentUser();
+    const userId = user.accountId;
+    const { issueKey, type } = payload || {};
+    
+    // Import addBlockedNotification
+    const { addBlockedNotification, getBlockedNotifications } = await import('../storage/storageService.js');
+    
+    // Generate realistic notification based on type
+    const notificationTypes = [
+      { type: 'comment', content: 'Can we discuss the approach here?', sender: 'Team Member' },
+      { type: 'mention', content: '@you What do you think about this?', sender: 'Product Manager' },
+      { type: 'status', content: 'Related issue moved to Review', sender: 'Jira' },
+      { type: 'pr', content: 'PR #42 needs your review', sender: 'GitHub Bot' },
+      { type: 'slack', content: 'Quick question about the sprint...', sender: 'Slack' },
+    ];
+    
+    const randomType = notificationTypes[Math.floor(Math.random() * notificationTypes.length)];
+    const notification = {
+      id: `sim_${Date.now()}`,
+      userId,
+      type: type || randomType.type,
+      content: randomType.content,
+      issueKey: issueKey || 'SIM-123',
+      sender: randomType.sender,
+      blockedAt: new Date().toISOString(),
+      classification: {
+        decision: 'defer',
+        confidence: 0.85,
+        urgency: 0.2,
+        reason: 'Non-urgent during focus mode',
+      },
+    };
+    
+    // Save to blocked notifications
+    await addBlockedNotification(userId, notification);
+    
+    // Get updated count
+    const blocked = await getBlockedNotifications(userId);
+    
+    console.log('[PitWall] Simulated deflection saved. Total blocked:', blocked.length);
+    
+    return {
+      success: true,
+      message: `🛡️ Deflected: "${randomType.content}"`,
+      blockedCount: blocked.length,
+      notification,
+    };
+  } catch (error) {
+    console.error('[PitWall] simulateDeflection error:', error);
     return {
       success: false,
       error: error.message,
@@ -321,9 +456,10 @@ resolver.define('saveContext', async ({ payload, context }) => {
       recentComments,
     };
     
-    await saveContext(userId, contextData);
+    // Save context - per-issue if issueKey provided
+    await saveContext(userId, contextData, issueKey || null);
     
-    console.log('[PitWall] 💾 Context saved for user:', userId, 'with', recentComments.length, 'comments');
+    console.log('[PitWall] 💾 Context saved for user:', userId, 'issue:', issueKey, 'with', recentComments.length, 'comments');
     
     return {
       success: true,
@@ -332,6 +468,7 @@ resolver.define('saveContext', async ({ payload, context }) => {
       captured: {
         hasIssueDetails: !!issueDetails,
         commentsCount: recentComments.length,
+        issueKey: issueKey || null,
       },
     };
   } catch (error) {
@@ -344,14 +481,19 @@ resolver.define('saveContext', async ({ payload, context }) => {
 });
 
 /**
- * Restore saved context
+ * Restore saved context - can restore per-issue or global
  */
-resolver.define('restoreContext', async ({ context }) => {
+resolver.define('restoreContext', async ({ context, payload }) => {
   try {
     const user = await getCurrentUser();
     const userId = user.accountId;
+    const { issueKey } = payload || {};
     
-    const savedData = await getSavedContext(userId);
+    // Try per-issue first, then fall back to global
+    let savedData = issueKey ? await getSavedContext(userId, issueKey) : null;
+    if (!savedData) {
+      savedData = await getSavedContext(userId);
+    }
     
     if (!savedData) {
       return {
@@ -364,10 +506,13 @@ resolver.define('restoreContext', async ({ context }) => {
     // Calculate time saved (context switch typically costs 23 minutes)
     const timeSaved = 23;
     
-    // Clear the saved context after restore
+    // Clear the saved context after restore (clear both per-issue and global)
+    if (savedData.issueKey) {
+      await clearSavedContext(userId, savedData.issueKey);
+    }
     await clearSavedContext(userId);
     
-    console.log('[PitWall] 🔄 Context restored for user:', userId);
+    console.log('[PitWall] 🔄 Context restored for user:', userId, 'issue:', savedData.issueKey);
     
     return {
       success: true,
@@ -386,19 +531,25 @@ resolver.define('restoreContext', async ({ context }) => {
 });
 
 /**
- * Get saved context status
+ * Get saved context status - checks for per-issue or global context
  */
-resolver.define('getContextStatus', async ({ context }) => {
+resolver.define('getContextStatus', async ({ context, payload }) => {
   try {
     const user = await getCurrentUser();
     const userId = user.accountId;
+    const { issueKey } = payload || {};
     
-    const savedData = await getSavedContext(userId);
+    // Check per-issue first, then global
+    let savedData = issueKey ? await getSavedContext(userId, issueKey) : null;
+    if (!savedData) {
+      savedData = await getSavedContext(userId);
+    }
     
     return {
       success: true,
       hasContext: !!savedData,
       context: savedData,
+      contextType: savedData?.issueKey ? 'per-issue' : 'global',
     };
   } catch (error) {
     console.error('[PitWall] getContextStatus error:', error);
@@ -450,40 +601,68 @@ resolver.define('testAIClassification', async ({ payload }) => {
 /**
  * Get full panel data with all features
  */
-resolver.define('getFullPanelData', async ({ context: ctx }) => {
+resolver.define('getFullPanelData', async ({ payload, context: ctx }) => {
   try {
     const user = await getCurrentUser();
     const userId = user.accountId;
+    const issueKey = payload?.issueKey || null; // Get issue key from payload
     
-    // Track activity
-    await trackActivity(userId);
+    console.log('[PitWall] getFullPanelData for user:', userId, 'issue:', issueKey || 'global');
     
-    // Get all data in parallel
+    // Get all data in parallel - use per-issue flow state if issueKey provided
     const [flowState, metrics, blocked, savedContext] = await Promise.all([
-      getFlowState(userId),
+      getFlowState(userId, issueKey), // Per-issue flow state
       getDailyMetrics(userId),
       getBlockedNotifications(userId),
-      getSavedContext(userId),
+      getSavedContext(userId, issueKey), // Per-issue context
     ]);
     
-    const duration = flowState?.session?.duration || 0;
-    const isInFlow = flowState?.session?.isActive && duration >= FLOW_THRESHOLD;
+    // CALCULATE DURATION DYNAMICALLY from startTime (not stored duration)
+    const isSessionActive = flowState?.session?.isActive || false;
+    const sessionStartTime = flowState?.session?.startTime || null;
+    
+    // Calculate live duration in minutes
+    let duration = 0;
+    let durationSeconds = 0;
+    if (isSessionActive && sessionStartTime) {
+      const now = Date.now();
+      durationSeconds = Math.floor((now - sessionStartTime) / 1000);
+      duration = Math.floor(durationSeconds / 60); // minutes
+    }
+    
+    const isInFlow = isSessionActive && duration >= FLOW_THRESHOLD; // Deep flow (2+ min)
+    
+    // Calculate issue-specific focus time from sessions
+    const todaySessions = await getFlowSessions(userId);
+    const issueSessionsTime = todaySessions
+      .filter(s => s.issueKey === issueKey && s.duration > 0)
+      .reduce((sum, s) => sum + (s.duration || 0), 0);
+    const issueTotalFocusTime = issueSessionsTime + (isSessionActive ? duration : 0);
+    
+    console.log('[PitWall] getFullPanelData - issue:', issueKey, 'isSessionActive:', isSessionActive, 
+                'startTime:', sessionStartTime, 'duration:', duration, 'seconds:', durationSeconds, 'isInFlow:', isInFlow);
     
     return {
       success: true,
       data: {
         // Flow status
         isInFlow,
-        status: isInFlow ? TERMINOLOGY.flowActive : (duration > 0 ? TERMINOLOGY.flowStarting : TERMINOLOGY.flowInactive),
+        isSessionActive, // This tells the UI if session is running (even if building)
+        status: isInFlow ? TERMINOLOGY.flowActive : (isSessionActive ? TERMINOLOGY.flowStarting : TERMINOLOGY.flowInactive),
         duration,
+        durationSeconds, // For live timer
+        sessionStartTime, // IMPORTANT: Return startTime so UI can continue timer on refresh
         lapTime: duration >= FLOW_THRESHOLD ? `${duration} min` : 'Building...',
         flowThreshold: FLOW_THRESHOLD,
+        issueKey, // Return the issue key
         
-        // Stats
+        // Stats - ISSUE-SPECIFIC
         blockedCount: blocked.length,
         timeSaved: blocked.length * 23,
-        todayFlowTime: metrics?.totalFlowTime || 0,
-        todayFlowFormatted: formatDuration(metrics?.totalFlowTime || 0),
+        todayFlowTime: issueTotalFocusTime, // Issue-specific focus time
+        todayFlowFormatted: formatDuration(issueTotalFocusTime),
+        globalFlowTime: metrics?.totalFlowTime || 0, // Also include global for reference
+        globalFlowFormatted: formatDuration(metrics?.totalFlowTime || 0),
         
         // Context
         hasContext: !!savedContext,
@@ -505,6 +684,70 @@ resolver.define('getFullPanelData', async ({ context: ctx }) => {
       success: false,
       error: error.message,
     };
+  }
+});
+
+// =============================================================================
+// AUTO-CONTEXT CAPTURE - Get full issue context when starting focus
+// =============================================================================
+resolver.define('getIssueContext', async ({ payload }) => {
+  try {
+    const { issueKey } = payload;
+    
+    if (!issueKey) {
+      return { success: false, error: 'No issue key provided' };
+    }
+    
+    console.log('[PitWall] Getting full context for issue:', issueKey);
+    
+    const context = await getIssueFullContext(issueKey);
+    
+    if (!context) {
+      return { success: false, error: 'Failed to fetch issue context' };
+    }
+    
+    // Generate a "last time summary" if there are comments
+    let lastTimeSummary = null;
+    if (context.comments && context.comments.length > 0) {
+      const lastComment = context.comments[context.comments.length - 1];
+      lastTimeSummary = `Last activity: ${lastComment.author} commented "${lastComment.body.slice(0, 100)}${lastComment.body.length > 100 ? '...' : ''}"`;
+    } else if (context.recentChanges && context.recentChanges.length > 0) {
+      const lastChange = context.recentChanges[context.recentChanges.length - 1];
+      lastTimeSummary = `Last change by ${lastChange.author}: ${lastChange.changes}`;
+    }
+    
+    return {
+      success: true,
+      context: {
+        ...context,
+        lastTimeSummary,
+      },
+    };
+  } catch (error) {
+    console.error('[PitWall] getIssueContext error:', error);
+    return { success: false, error: error.message };
+  }
+});
+
+// =============================================================================
+// SMART "WHAT'S NEXT" - AI-powered work suggestions
+// =============================================================================
+resolver.define('getWhatsNextSuggestions', async () => {
+  try {
+    const user = await getCurrentUser();
+    const userId = user.accountId;
+    
+    console.log('[PitWall] Getting What\'s Next for user:', userId);
+    
+    const suggestions = await getWhatsNext(userId);
+    
+    return {
+      success: true,
+      ...suggestions,
+    };
+  } catch (error) {
+    console.error('[PitWall] getWhatsNextSuggestions error:', error);
+    return { success: false, error: error.message };
   }
 });
 

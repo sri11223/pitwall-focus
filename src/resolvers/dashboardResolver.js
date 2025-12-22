@@ -16,6 +16,9 @@ import {
   getUrgentNotifications,
   getTeamMetrics,
   getSavedContext,
+  hasActiveFlowSession,
+  saveFlowState,
+  saveFlowSessions,
 } from '../storage/storageService.js';
 import { TERMINOLOGY, METRICS_CONFIG, COLORS } from '../utils/constants.js';
 import { 
@@ -41,14 +44,14 @@ resolver.define('getDeveloperDashboard', async ({ context }) => {
     
     // Fetch all data in parallel
     const [
-      flowState,
+      activeSessionCheck,
       todaySessions,
       blockedNotifications,
       urgentNotifications,
       weeklyMetrics,
       savedContext,
     ] = await Promise.all([
-      getFlowState(userId),
+      hasActiveFlowSession(userId), // Check for ANY active session (per-issue or global)
       getFlowSessions(userId, today),
       getBlockedNotifications(userId, today),
       getUrgentNotifications(userId, today),
@@ -56,7 +59,10 @@ resolver.define('getDeveloperDashboard', async ({ context }) => {
       getSavedContext(userId),
     ]);
     
-    // Calculate flow metrics
+    // Get the actual flow state from the active session check
+    const flowState = activeSessionCheck.flowState;
+    
+    // Calculate flow metrics from saved sessions
     const flowMetrics = calculateFlowMetrics(todaySessions);
     
     // Calculate notification metrics
@@ -65,19 +71,37 @@ resolver.define('getDeveloperDashboard', async ({ context }) => {
       urgent: urgentNotifications,
     });
     
-    // Current session info
-    const currentSession = flowState?.session?.isActive ? {
-      isActive: true,
-      duration: flowState.session.duration,
-      startTime: flowState.session.startTime,
-      product: flowState.session.product,
-      status: flowState.session.duration >= 30 
-        ? TERMINOLOGY.flowActive 
-        : TERMINOLOGY.flowStarting,
-    } : null;
+    // Current session info - CALCULATE DURATION DYNAMICALLY from startTime
+    // ONLY show active session if hasActiveFlowSession says there's one
+    let currentSession = null;
+    let currentSessionDuration = 0; // in minutes
+    if (activeSessionCheck.isActive && flowState?.session?.isActive) {
+      const sessionStartTime = flowState.session.startTime;
+      currentSessionDuration = sessionStartTime 
+        ? Math.floor((Date.now() - sessionStartTime) / 1000 / 60) // minutes
+        : flowState.session.duration || 0;
+      
+      currentSession = {
+        isActive: true,
+        duration: currentSessionDuration,
+        durationSeconds: sessionStartTime ? Math.floor((Date.now() - sessionStartTime) / 1000) : 0,
+        startTime: sessionStartTime,
+        product: flowState.session.product,
+        issueKey: flowState.session.issueKey,
+        status: currentSessionDuration >= 30 
+          ? TERMINOLOGY.flowActive 
+          : TERMINOLOGY.flowStarting,
+      };
+    }
     
-    // Find personal best
+    // ADD CURRENT SESSION TO TODAY'S TOTAL
+    const todayTotalFlowTime = flowMetrics.totalFlowTime + currentSessionDuration;
+    
+    // Find personal best - include current session if it's the longest
     const allTimeSessions = [...todaySessions];
+    if (currentSession && currentSessionDuration > 0) {
+      allTimeSessions.push({ duration: currentSessionDuration, isActive: true });
+    }
     const longestSession = findLongestSession(allTimeSessions);
     
     // Weekly trends
@@ -87,8 +111,9 @@ resolver.define('getDeveloperDashboard', async ({ context }) => {
       blocked: day.blockedCount || 0,
     }));
     
-    // Calculate week totals
-    const weekFlowTime = weeklyMetrics.reduce((sum, d) => sum + (d.totalFlowTime || 0), 0);
+    // Calculate week totals - ADD CURRENT SESSION TO WEEKLY TOTAL TOO
+    const weekFlowTimeFromMetrics = weeklyMetrics.reduce((sum, d) => sum + (d.totalFlowTime || 0), 0);
+    const weekFlowTime = weekFlowTimeFromMetrics + currentSessionDuration; // Include current active session
     const weekBlocked = weeklyMetrics.reduce((sum, d) => sum + (d.blockedCount || 0), 0);
     const weekTimeSaved = weekBlocked * METRICS_CONFIG.contextSwitchCostMinutes;
     const weekDollarValue = Math.round((weekTimeSaved / 60) * METRICS_CONFIG.developerHourlyRate);
@@ -106,11 +131,11 @@ resolver.define('getDeveloperDashboard', async ({ context }) => {
         currentSession,
         isInFlow: currentSession?.isActive && currentSession?.duration >= 30,
         
-        // Today's Stats
+        // Today's Stats - USE UPDATED TOTAL WITH CURRENT SESSION
         today: {
-          flowTime: flowMetrics.totalFlowTime,
-          flowTimeFormatted: formatDuration(flowMetrics.totalFlowTime),
-          sessions: flowMetrics.totalSessions,
+          flowTime: todayTotalFlowTime,
+          flowTimeFormatted: formatDuration(todayTotalFlowTime),
+          sessions: flowMetrics.totalSessions + (currentSession ? 1 : 0),
           blocked: notifMetrics.blockedCount,
           urgent: notifMetrics.urgentCount,
           timeSaved: notifMetrics.timeSavedMinutes,
@@ -127,7 +152,7 @@ resolver.define('getDeveloperDashboard', async ({ context }) => {
           personalBest: formatDuration(longestSession?.duration || 0),
         },
         
-        // This Week
+        // This Week - USE UPDATED TOTAL WITH CURRENT SESSION
         week: {
           flowTime: weekFlowTime,
           flowTimeFormatted: formatDuration(weekFlowTime),
@@ -204,6 +229,7 @@ resolver.define('getManagerDashboard', async ({ context }) => {
       .map((member, index) => ({
         rank: index + 1,
         userId: member.userId,
+        name: member.name || 'Team Member', // Use stored name
         flowTime: member.totalFlowTime || 0,
         flowTimeFormatted: formatDuration(member.totalFlowTime || 0),
         blocked: member.blockedCount || 0,
@@ -215,6 +241,7 @@ resolver.define('getManagerDashboard', async ({ context }) => {
       .filter(m => (m.flowPercentage || 0) < METRICS_CONFIG.lowFlowAlertThreshold)
       .map(m => ({
         userId: m.userId,
+        name: m.name || 'Team Member', // Use stored name
         flowPercentage: m.flowPercentage || 0,
         recommendation: 'Consider reducing meeting load or blocking focus time',
       }));
@@ -383,6 +410,37 @@ function generateTeamRecommendations(metrics, alerts) {
   
   return recommendations;
 }
+
+/**
+ * Clear all stale/ghost sessions (debug helper)
+ */
+resolver.define('clearStaleSessions', async ({ context }) => {
+  try {
+    const user = await getCurrentUser();
+    const userId = user.accountId;
+    const today = getToday();
+    
+    // Clear global flow state
+    await saveFlowState(userId, null);
+    
+    // Get and clean up today's sessions - remove any marked as active
+    const sessions = await getFlowSessions(userId, today);
+    const cleanedSessions = sessions.map(s => ({
+      ...s,
+      isActive: false,
+      endTime: s.endTime || Date.now(),
+    }));
+    await saveFlowSessions(userId, cleanedSessions, today);
+    
+    return {
+      success: true,
+      message: 'Cleared all stale sessions',
+      cleanedCount: sessions.filter(s => s.isActive).length,
+    };
+  } catch (error) {
+    return { success: false, error: error.message };
+  }
+});
 
 // Export the resolver
 export const dashboardResolver = resolver.getDefinitions();

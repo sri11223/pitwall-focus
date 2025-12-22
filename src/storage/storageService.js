@@ -34,14 +34,22 @@ async function get(key, defaultValue = null) {
  * Set value in storage with error handling
  * @param {string} key - Storage key
  * @param {any} value - Value to store
- * @returns {Promise<void>}
+ * @returns {Promise<boolean>} - true if successful
  */
 async function set(key, value) {
   try {
+    // Validate key length (Forge limit is 100 chars)
+    if (key.length > 100) {
+      console.error(`[PitWall Storage] Key too long (${key.length} chars): ${key}`);
+      throw new Error(`Storage key exceeds 100 character limit: ${key.length} chars`);
+    }
     await storage.set(key, value);
+    console.log(`[PitWall Storage] ✅ Saved: ${key}`);
+    return true;
   } catch (error) {
-    console.error(`[PitWall Storage] Set failed for ${key}:`, error);
-    throw new StorageError('write', `Failed to write ${key}`, { key, error: error.message });
+    console.error(`[PitWall Storage] Set failed for ${key}:`, error.message);
+    // Don't throw - return false to indicate failure
+    return false;
   }
 }
 
@@ -54,7 +62,7 @@ async function remove(key) {
   try {
     await storage.delete(key);
   } catch (error) {
-    console.error(`[PitWall Storage] Delete failed for ${key}:`, error);
+    console.error(`[PitWall Storage] Delete failed for ${key}:`, error.message);
     // Don't throw on delete failures
   }
 }
@@ -64,23 +72,25 @@ async function remove(key) {
 // =============================================================================
 
 /**
- * Get current flow state for a user
+ * Get current flow state for a user (optionally per-issue)
  * @param {string} userId - User ID
+ * @param {string} issueKey - Optional issue key for per-issue state
  * @returns {Promise<Object|null>} Flow state or null
  */
-export async function getFlowState(userId) {
-  const key = STORAGE_KEYS.flowState(userId);
+export async function getFlowState(userId, issueKey = null) {
+  const key = STORAGE_KEYS.flowState(userId, issueKey);
   return await get(key, null);
 }
 
 /**
- * Save current flow state for a user
+ * Save current flow state for a user (optionally per-issue)
  * @param {string} userId - User ID
  * @param {Object} state - Flow state to save
+ * @param {string} issueKey - Optional issue key for per-issue state
  * @returns {Promise<void>}
  */
-export async function saveFlowState(userId, state) {
-  const key = STORAGE_KEYS.flowState(userId);
+export async function saveFlowState(userId, state, issueKey = null) {
+  const key = STORAGE_KEYS.flowState(userId, issueKey);
   await set(key, state);
 }
 
@@ -93,6 +103,41 @@ export async function saveFlowState(userId, state) {
 export async function getFlowSessions(userId, date = getToday()) {
   const key = STORAGE_KEYS.flowSessions(userId, date);
   return await get(key, []);
+}
+
+/**
+ * Check if user has ANY active flow session (checks both global and issue-specific)
+ * Used by event handlers to determine if notifications should be blocked
+ * @param {string} userId - User ID
+ * @param {string} eventIssueKey - The issue key from the event (optional)
+ * @returns {Promise<{isActive: boolean, flowState: Object|null}>}
+ */
+export async function hasActiveFlowSession(userId, eventIssueKey = null) {
+  // First check if there's an active session on the specific issue
+  if (eventIssueKey) {
+    const issueState = await getFlowState(userId, eventIssueKey);
+    if (issueState?.session?.isActive) {
+      return { isActive: true, flowState: issueState };
+    }
+  }
+  
+  // Check global flow state (legacy/fallback)
+  const globalState = await getFlowState(userId);
+  if (globalState?.session?.isActive) {
+    return { isActive: true, flowState: globalState };
+  }
+  
+  // Check today's sessions to find any active one
+  const sessions = await getFlowSessions(userId);
+  const activeSession = sessions.find(s => s.isActive && !s.endTime);
+  if (activeSession) {
+    return { 
+      isActive: true, 
+      flowState: { session: activeSession } 
+    };
+  }
+  
+  return { isActive: false, flowState: null };
 }
 
 /**
@@ -184,37 +229,40 @@ export async function addUrgentNotification(userId, notification) {
 }
 
 // =============================================================================
-// CONTEXT STORAGE
+// CONTEXT STORAGE - Multi-Issue Support
 // =============================================================================
 
 /**
- * Get saved context for a user
+ * Get saved context for a user (optionally for a specific issue)
  * @param {string} userId - User ID
+ * @param {string} issueKey - Optional issue key for per-issue context
  * @returns {Promise<Object|null>} Saved context or null
  */
-export async function getSavedContext(userId) {
-  const key = STORAGE_KEYS.savedContext(userId);
+export async function getSavedContext(userId, issueKey = null) {
+  const key = STORAGE_KEYS.savedContext(userId, issueKey);
   return await get(key, null);
 }
 
 /**
- * Save context for a user
+ * Save context for a user (optionally for a specific issue)
  * @param {string} userId - User ID
  * @param {Object} context - Context to save
+ * @param {string} issueKey - Optional issue key for per-issue context
  * @returns {Promise<void>}
  */
-export async function saveContext(userId, context) {
-  const key = STORAGE_KEYS.savedContext(userId);
+export async function saveContext(userId, context, issueKey = null) {
+  const key = STORAGE_KEYS.savedContext(userId, issueKey);
   await set(key, context);
 }
 
 /**
- * Clear saved context for a user
+ * Clear saved context for a user (optionally for a specific issue)
  * @param {string} userId - User ID
+ * @param {string} issueKey - Optional issue key for per-issue context
  * @returns {Promise<void>}
  */
-export async function clearSavedContext(userId) {
-  const key = STORAGE_KEYS.savedContext(userId);
+export async function clearSavedContext(userId, issueKey = null) {
+  const key = STORAGE_KEYS.savedContext(userId, issueKey);
   await remove(key);
 }
 

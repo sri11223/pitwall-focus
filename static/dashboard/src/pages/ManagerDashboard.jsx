@@ -164,14 +164,21 @@ function ManagerDashboard() {
               </div>
             </div>
           ) : (
-            alerts.map((alert, index) => (
+            alerts.map((alert, index) => {
+              // Don't show raw user IDs
+              const isUserId = (str) => str && (str.includes(':') || str.length > 20);
+              const userName = (alert.name && !isUserId(alert.name)) 
+                ? alert.name 
+                : `Racer #${index + 1}`;
+              return (
               <AlertCard
                 key={index}
                 priority="high"
-                title={`Low Flow: ${alert.userId}`}
+                title={`Low Flow: ${userName}`}
                 description={`${alert.flowPercentage}% flow time - ${alert.recommendation}`}
               />
-            ))
+              );
+            })
           )}
 
           <div className="section-header" style={{ marginTop: '24px' }}>

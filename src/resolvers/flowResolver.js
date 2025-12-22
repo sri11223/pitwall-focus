@@ -92,14 +92,18 @@ export async function flowMonitor(event) {
         await addFlowSession(userId, flowUpdate.session.toJSON());
         await saveFlowState(userId, null);
         
+        // Get user info for team metrics
+        const user = await getCurrentUser();
+        
         // Update daily metrics
         await updateDailyMetrics(userId, {
           totalFlowTime: flowUpdate.session.duration,
           sessions: [flowUpdate.session.toJSON()],
         });
         
-        // Update team metrics
+        // Update team metrics with user name
         await updateTeamMetrics(userId, {
+          name: user?.displayName || 'Team Member',
           totalFlowTime: flowUpdate.session.duration,
           lastSession: flowUpdate.session.toJSON(),
         });

@@ -16,6 +16,47 @@ function DeveloperDashboard() {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
 
+  // Parse ADF (Atlassian Document Format) content to plain text
+  const parseContent = (content) => {
+    if (!content) return 'Notification blocked';
+    
+    // If it's already a string, check if it's JSON ADF
+    if (typeof content === 'string') {
+      if (content.startsWith('{') && content.includes('"type"')) {
+        try {
+          const adf = JSON.parse(content);
+          return extractTextFromADF(adf);
+        } catch {
+          return content.substring(0, 100);
+        }
+      }
+      return content.substring(0, 100);
+    }
+    
+    // If it's an object, try to extract text
+    if (typeof content === 'object') {
+      return extractTextFromADF(content);
+    }
+    
+    return String(content).substring(0, 100);
+  };
+
+  // Extract text from ADF nodes recursively
+  const extractTextFromADF = (node) => {
+    if (!node) return '';
+    if (typeof node === 'string') return node;
+    
+    if (node.type === 'text') return node.text || '';
+    if (node.type === 'mention') return `@${node.attrs?.text || 'user'}`;
+    if (node.type === 'emoji') return node.attrs?.shortName || '😊';
+    
+    if (Array.isArray(node.content)) {
+      return node.content.map(extractTextFromADF).join('');
+    }
+    
+    return '';
+  };
+
   const loadDashboard = async () => {
     try {
       setLoading(true);
@@ -187,16 +228,33 @@ function DeveloperDashboard() {
               </div>
             ) : (
               data.recentBlocked.map((notif, index) => (
-                <div key={notif.id || index} className="notification-item blocked">
+                <div key={notif.id || index} className="notification-item blocked" style={{
+                  background: '#E3FCEF',
+                  border: '1px solid #ABF5D1',
+                  borderRadius: '8px',
+                  padding: '12px',
+                  marginBottom: '8px',
+                }}>
                   <span className="notif-icon">🛡️</span>
                   <div className="notif-content">
                     <div className="notif-title">
                       {notif.issueKey && (
-                        <span className="badge badge-brand">{notif.issueKey}</span>
+                        <span className="badge badge-brand" style={{
+                          background: '#0052CC',
+                          color: 'white',
+                          padding: '2px 8px',
+                          borderRadius: '4px',
+                          fontSize: '11px',
+                          fontWeight: 'bold',
+                        }}>{notif.issueKey}</span>
                       )}
                     </div>
-                    <div className="notif-body">{notif.content}</div>
-                    <div className="notif-meta">{notif.reason}</div>
+                    <div className="notif-body" style={{ marginTop: '4px', color: '#172B4D' }}>
+                      {parseContent(notif.content)}
+                    </div>
+                    <div className="notif-meta" style={{ marginTop: '4px', fontSize: '11px', color: '#6B778C' }}>
+                      {notif.reason}
+                    </div>
                   </div>
                 </div>
               ))

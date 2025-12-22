@@ -13,8 +13,11 @@ import { notificationHandler, issueEventHandler } from './resolvers/notification
 import { classifyNotificationResolver } from './resolvers/notificationResolver.js';
 import { saveContextResolver, restoreContextResolver } from './resolvers/contextResolver.js';
 
-// Import Rovo Agent service
+// Import Rovo Agent service (original)
 import { rovoClassifier } from './services/rovoService.js';
+
+// Import NEW Rovo Agent resolvers (Level 1-5 features)
+import { rovoAgentResolver } from './resolvers/rovoAgentResolver.js';
 
 // Export all resolvers for Forge
 export {
@@ -40,9 +43,22 @@ export {
   saveContextResolver as saveContext,
   restoreContextResolver as restoreContext,
   
-  // Rovo Agent classifier
+  // Original Rovo Agent classifier
   rovoClassifier,
 };
 
+// Export NEW Rovo Agent functions (Level 1: Multiple Actions)
+export const startFocusSession = rovoAgentResolver.startFocusSession;
+export const endFocusSession = rovoAgentResolver.endFocusSession;
+export const getFlowAnalytics = rovoAgentResolver.getFlowAnalytics;
+export const getFlowStateAction = rovoAgentResolver.getFlowState;
+export const deferNotification = rovoAgentResolver.deferNotification;
+export const getDeferredNotifications = rovoAgentResolver.getDeferredNotifications;
+export const clearDeferredNotifications = rovoAgentResolver.clearDeferredNotifications;
+export const suggestFocusTime = rovoAgentResolver.suggestFocusTime;
+export const saveWorkContext = rovoAgentResolver.saveWorkContext;
+export const restoreWorkContext = rovoAgentResolver.restoreWorkContext;
+
 // Log on cold start
-console.log('[PitWall Focus] 🏎️ App loaded with Rovo AI - Ready to protect your focus!');
+console.log('[PitWall Focus] 🏎️ App loaded with Level 1-5 Rovo AI - Ready to protect your focus!');
+

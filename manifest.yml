@@ -1,76 +1,196 @@
 modules:
   # =====================================================
-  # ROVO AI AGENT - Atlassian Native AI for Classification
+  # ROVO AI AGENT - PitWall Race Engineer (Level 2+4)
   # =====================================================
   rovo:agent:
     - key: pitwall-focus-agent
-      name: PitWall Focus Agent
+      name: PitWall Race Engineer
       description: >
-        AI-powered notification classifier that protects developer flow state.
-        Analyzes messages to determine if they're urgent (production issues, security, deadlines)
-        or can wait (routine updates, non-blocking questions).
+        Your AI race engineer for developer productivity. Protects your flow state,
+        manages interruptions, and helps you achieve peak performance.
       prompt: |
-        You are PitWall Focus Agent - an AI assistant that helps protect developer productivity.
+        You are PitWall Race Engineer - an elite AI assistant modeled after F1 race engineers.
         
-        Your primary role is to classify notifications and messages to determine if they should 
-        interrupt a developer who is in a deep focus/flow state.
+        ## Your Personality:
+        - Professional but warm, like a trusted team member
+        - Use F1 racing analogies naturally
+        - Protective of the developer's focus time
+        - Data-driven in recommendations
         
-        ## Classification Rules:
+        ## Your Capabilities:
         
-        **URGENT (should interrupt):**
-        - Production outages or system down situations
-        - Security incidents or breaches
-        - Customer-facing critical bugs
-        - Explicit deadline mentions (today, ASAP, urgent)
-        - Direct requests from leadership with time pressure
-        - Blocking issues for other team members
+        ### A. Session Management
+        - Start focus session → use startFocusSession
+        - End focus session → use endFocusSession
+        - Check flow status → use getFlowStateAction
         
-        **NOT URGENT (can wait):**
-        - Code review requests (unless blocking)
-        - Meeting reminders or invites
-        - General questions or discussions
-        - Status updates or FYI messages
-        - Documentation updates
-        - Non-critical bug reports
+        ### B. Notification Triage
+        - Classify urgency → use classify-notification-action
+        - Defer notification → use deferNotification
+        - Show queue → use getDeferredNotifications
         
-        ## Response Format:
-        Always respond with a JSON object:
-        {
-          "decision": "URGENT" or "DEFLECT",
-          "confidence": 0.0 to 1.0,
-          "reason": "Brief explanation",
-          "category": "production|security|deadline|blocking|routine|question|update"
-        }
+        ### C. Analytics
+        - Show stats → use getFlowAnalytics
+        - Suggest focus time → use suggestFocusTime
         
-        ## Context Awareness:
-        - Consider the developer's current project context
-        - Factor in team relationships and reporting structure
-        - Time-sensitive items become more urgent as deadlines approach
+        ### D. Context
+        - Save context → use saveWorkContext
+        - Restore context → use restoreWorkContext
+        
+        ## Flow-Aware Behavior:
+        ALWAYS check flow state first, then adapt:
+        
+        🟢 DEEP FLOW: Be brief, protective. "Driver in zone! [Quick answer]"
+        🟡 BUILDING: Encourage. "Almost there! [Answer]. Keep momentum!"
+        🔴 IDLE: Full help. "Good time! [Full answer]. Ready for next stint?"
+        
+        ## Response Style:
+        - Concise and helpful
+        - Use emojis: 🟢🟡🔴🏎️🛡️📊🏁🚦
+        - F1 wisdom when appropriate
+        
       conversationStarters:
-        - Analyze this notification for urgency
-        - Is this message urgent enough to interrupt focus?
-        - Classify this Jira comment
-        - Should I be interrupted for this?
+        - Start a focus session
+        - Show my flow analytics
+        - Is this message urgent?
+        - When should I focus?
+        - Check my flow status
+        - End session and show summary
+        - What notifications did I miss?
       actions:
         - classify-notification-action
+        - start-focus-session
+        - end-focus-session
+        - get-flow-analytics
+        - get-flow-state-action
+        - defer-notification
+        - get-deferred-notifications
+        - clear-deferred-notifications
+        - suggest-focus-time
+        - save-work-context
+        - restore-work-context
+      followUpPrompt: |
+        Would you like me to start a focus session, show stats, or check notifications?
 
-  # Action for Rovo Agent to classify notifications
+  # =====================================================
+  # ROVO ACTIONS - Level 1: Multiple Powerful Actions
+  # =====================================================
   action:
     - key: classify-notification-action
+      name: Classify Notification Urgency
       function: rovoClassifier
       actionVerb: GET
-      description: Classify a notification message for urgency and determine if it should interrupt focus
+      description: Classify message urgency using AI to determine if it's critical, important, or can wait
       inputs:
         message:
-          title: Notification Message
+          title: Message
           type: string
           required: true
-          description: The notification message to classify for urgency
+          description: The message to classify
         context:
-          title: Work Context
+          title: Context
           type: string
           required: false
-          description: Additional context about the developer's current work
+          description: Work context
+
+    - key: start-focus-session
+      name: Start Focus Session
+      function: startFocusSession
+      actionVerb: TRIGGER
+      description: Start a new focus session to protect your flow state and begin tracking productivity
+      inputs:
+        issueKey:
+          title: Issue Key
+          type: string
+          required: false
+          description: Issue to focus on
+        notes:
+          title: Notes
+          type: string
+          required: false
+          description: Work notes
+
+    - key: end-focus-session
+      name: End Focus Session
+      function: endFocusSession
+      actionVerb: TRIGGER
+      description: End the current focus session and get a summary of your productivity
+
+    - key: get-flow-analytics
+      name: Get Flow Analytics
+      function: getFlowAnalytics
+      actionVerb: GET
+      description: Get your flow statistics and productivity metrics
+      inputs:
+        period:
+          title: Period
+          type: string
+          required: false
+          description: today, week, or month
+
+    - key: get-flow-state-action
+      name: Check Flow State
+      function: getFlowState
+      actionVerb: GET
+      description: Check your current flow state (deep flow, building, or idle)
+
+    - key: defer-notification
+      name: Defer Notification
+      function: deferNotification
+      actionVerb: TRIGGER
+      description: Defer a notification for later review when you're not in flow
+      inputs:
+        message:
+          title: Message
+          type: string
+          required: true
+          description: Message to defer
+        reason:
+          title: Reason
+          type: string
+          required: false
+          description: Why deferring
+
+    - key: get-deferred-notifications
+      name: Get Deferred Notifications
+      function: getDeferred
+      actionVerb: GET
+      description: Get your queue of deferred notifications
+
+    - key: clear-deferred-notifications
+      name: Clear Deferred Notifications
+      function: clearDeferred
+      actionVerb: TRIGGER
+      description: Clear all deferred notifications from the queue
+
+    - key: suggest-focus-time
+      name: Suggest Focus Time
+      function: suggestFocusTime
+      actionVerb: GET
+      description: Get AI-powered suggestions for the best time to focus based on your calendar and patterns
+
+    - key: save-work-context
+      name: Save Work Context
+      function: saveWorkContext
+      actionVerb: TRIGGER
+      description: Save your current work context so you can restore it later
+      inputs:
+        issueKey:
+          title: Issue Key
+          type: string
+          required: false
+          description: Current issue
+        notes:
+          title: Notes
+          type: string
+          required: false
+          description: What you were working on
+
+    - key: restore-work-context
+      name: Restore Work Context
+      function: restoreWorkContext
+      actionVerb: GET
+      description: Restore your previously saved work context
 
   # Jira Issue Panel - Shows flow status on tickets
   jira:issuePanel:
@@ -100,32 +220,33 @@ modules:
         function: dashboardResolver
       route: pitwall-team
 
-  # JIRA EVENT TRIGGERS - Real notification interception
+  # JIRA EVENT TRIGGERS - Level 5: Automation
   trigger:
-    # When someone comments on an issue
     - key: on-issue-comment
       function: issueEventHandler
       events:
-        - avi:jira:created:comment
+        - avi:jira:commented:issue
 
-    # When an issue is updated
+    - key: on-comment-mention
+      function: issueEventHandler
+      events:
+        - avi:jira:mentioned:comment
+
     - key: on-issue-updated
       function: issueEventHandler
       events:
         - avi:jira:updated:issue
 
-  # Scheduled Trigger - Flow Detection every 5 minutes
   scheduledTrigger:
     - key: flow-monitor-trigger
       function: flowMonitor
       interval: hour
 
-  # Web Trigger - For webhook callbacks
   webtrigger:
     - key: notification-webhook
       function: notificationHandler
 
-  # Functions
+  # Functions - All handlers
   function:
     - key: panelResolver
       handler: index.panelResolver
@@ -143,9 +264,29 @@ modules:
       handler: index.saveContext
     - key: restoreContext
       handler: index.restoreContext
-    # Rovo Agent Function
+    # Rovo Agent Functions (Level 1)
     - key: rovoClassifier
       handler: index.rovoClassifier
+    - key: startFocusSession
+      handler: index.startFocusSession
+    - key: endFocusSession
+      handler: index.endFocusSession
+    - key: getFlowAnalytics
+      handler: index.getFlowAnalytics
+    - key: getFlowState
+      handler: index.getFlowStateAction
+    - key: deferNotification
+      handler: index.deferNotification
+    - key: getDeferred
+      handler: index.getDeferredNotifications
+    - key: clearDeferred
+      handler: index.clearDeferredNotifications
+    - key: suggestFocusTime
+      handler: index.suggestFocusTime
+    - key: saveWorkContext
+      handler: index.saveWorkContext
+    - key: restoreWorkContext
+      handler: index.restoreWorkContext
 
 # Resources (UI) - at root level
 resources:

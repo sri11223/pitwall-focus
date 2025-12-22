@@ -153,8 +153,10 @@ export const STORAGE_KEYS = {
   // Flow sessions: fs:{shortId}:{date}
   flowSessions: (userId, date) => `fs:${shortId(userId)}:${date}`,
   
-  // Current flow state: flow:{shortId}
-  flowState: (userId) => `flow:${shortId(userId)}`,
+  // Current flow state: flow:{shortId} (global) or flow:{shortId}:{issueKey} (per-issue)
+  flowState: (userId, issueKey = null) => issueKey 
+    ? `flow:${shortId(userId)}:${issueKey.slice(0, 10)}` // e.g., flow:abc123:PROJ-123
+    : `flow:${shortId(userId)}`,
   
   // Blocked notifications: blk:{shortId}:{date}
   blockedNotifications: (userId, date) => `blk:${shortId(userId)}:${date}`,
@@ -162,8 +164,10 @@ export const STORAGE_KEYS = {
   // Delivered urgent: urg:{shortId}:{date}
   urgentNotifications: (userId, date) => `urg:${shortId(userId)}:${date}`,
   
-  // Saved context: ctx:{shortId}
-  savedContext: (userId) => `ctx:${shortId(userId)}`,
+  // Saved context: ctx:{shortId} (global) or ctx:{shortId}:{issueKey} (per-issue)
+  savedContext: (userId, issueKey = null) => issueKey 
+    ? `ctx:${shortId(userId)}:${issueKey.slice(0, 15)}` // e.g., ctx:abc123:PROJ-123
+    : `ctx:${shortId(userId)}`,
   
   // User preferences: prf:{shortId}
   userPreferences: (userId) => `prf:${shortId(userId)}`,
@@ -173,6 +177,9 @@ export const STORAGE_KEYS = {
   
   // Team metrics: team:{date}
   teamMetrics: (date) => `team:${date}`,
+  
+  // Deferred notifications: defer:{shortId}
+  deferredNotifications: (userId) => `defer:${shortId(userId)}`,
 };
 
 // =============================================================================

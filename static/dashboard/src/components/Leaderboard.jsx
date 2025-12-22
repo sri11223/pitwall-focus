@@ -39,14 +39,23 @@ function Leaderboard({ entries = [] }) {
       <div className="leaderboard-header">
         🏆 Team Flow Champions
       </div>
-      {entries.map((entry, index) => (
+      {entries.map((entry, index) => {
+        // Never show raw user IDs - check if it looks like an ID
+        const isUserId = (str) => str && (str.includes(':') || str.length > 20);
+        const displayName = (entry.name && !isUserId(entry.name)) 
+          ? entry.name 
+          : (entry.userName && !isUserId(entry.userName))
+            ? entry.userName
+            : `Racer #${entry.rank}`;
+        
+        return (
         <div key={entry.userId || index} className="leaderboard-item">
           <div className={`rank ${getRankClass(entry.rank)}`}>
             {getRankEmoji(entry.rank)}
           </div>
           <div className="user-info">
             <div className="user-name">
-              {entry.userName || entry.userId || `Team Member ${entry.rank}`}
+              {displayName}
             </div>
             <div className="user-stats">
               {entry.blocked || 0} deflections • {entry.flowPercentage || 0}% flow
@@ -56,7 +65,8 @@ function Leaderboard({ entries = [] }) {
             {entry.flowTimeFormatted || `${entry.flowTime || 0}m`}
           </div>
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }

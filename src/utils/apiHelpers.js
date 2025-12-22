@@ -159,6 +159,211 @@ export async function getIssueChangelog(issueKey) {
 }
 
 // =============================================================================
+// WORK LOGGING - Actually useful features!
+// =============================================================================
+
+/**
+ * Log work time to a Jira issue (worklog)
+ * @param {string} issueKey - Issue key
+ * @param {number} minutes - Time spent in minutes
+ * @param {string} comment - Optional work comment
+ * @returns {Promise<Object>} Result
+ */
+export async function logWorkTime(issueKey, minutes, comment = '') {
+  try {
+    if (!issueKey || minutes < 1) {
+      return { success: false, error: 'Invalid issue or time' };
+    }
+    
+    // Convert minutes to seconds for Jira API
+    const timeSpentSeconds = Math.round(minutes * 60);
+    
+    const worklog = {
+      timeSpentSeconds,
+      comment: comment ? {
+        type: 'doc',
+        version: 1,
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                text: comment,
+              },
+            ],
+          },
+        ],
+      } : undefined,
+    };
+    
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/issue/${issueKey}/worklog`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(worklog),
+      }
+    );
+    
+    if (!response.ok) {
+      const error = await response.text();
+      console.error('[PitWall] logWorkTime failed:', response.status, error);
+      return { success: false, error: `Failed to log time: ${response.status}` };
+    }
+    
+    const result = await response.json();
+    console.log('[PitWall] Work time logged:', minutes, 'min to', issueKey);
+    
+    return { 
+      success: true, 
+      worklogId: result.id,
+      timeLogged: minutes,
+    };
+  } catch (error) {
+    console.error('[PitWall] logWorkTime error:', error);
+    return { success: false, error: error.message };
+  }
+}
+
+/**
+ * Add a comment to a Jira issue
+ * @param {string} issueKey - Issue key
+ * @param {string} commentText - Comment text
+ * @returns {Promise<Object>} Result
+ */
+export async function addIssueComment(issueKey, commentText) {
+  try {
+    if (!issueKey || !commentText) {
+      return { success: false, error: 'Invalid issue or comment' };
+    }
+    
+    const comment = {
+      body: {
+        type: 'doc',
+        version: 1,
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              {
+                type: 'text',
+                text: commentText,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/issue/${issueKey}/comment`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(comment),
+      }
+    );
+    
+    if (!response.ok) {
+      console.error('[PitWall] addIssueComment failed:', response.status);
+      return { success: false, error: `Failed to add comment: ${response.status}` };
+    }
+    
+    console.log('[PitWall] Comment added to', issueKey);
+    return { success: true };
+  } catch (error) {
+    console.error('[PitWall] addIssueComment error:', error);
+    return { success: false, error: error.message };
+  }
+}
+
+/**
+ * Transition a Jira issue to a new status
+ * @param {string} issueKey - Issue key
+ * @param {string} targetStatus - Target status name (e.g., "In Progress", "Done")
+ * @returns {Promise<Object>} Result
+ */
+export async function transitionIssue(issueKey, targetStatus) {
+  try {
+    // First get available transitions
+    const transResponse = await api.asUser().requestJira(
+      route`/rest/api/3/issue/${issueKey}/transitions`
+    );
+    
+    if (!transResponse.ok) {
+      return { success: false, error: 'Failed to get transitions' };
+    }
+    
+    const transData = await transResponse.json();
+    const transitions = transData.transitions || [];
+    
+    // Find the transition that matches target status
+    const targetTransition = transitions.find(t => 
+      t.name.toLowerCase().includes(targetStatus.toLowerCase()) ||
+      t.to?.name?.toLowerCase().includes(targetStatus.toLowerCase())
+    );
+    
+    if (!targetTransition) {
+      console.log('[PitWall] Available transitions:', transitions.map(t => t.name));
+      return { 
+        success: false, 
+        error: `No transition found to "${targetStatus}"`,
+        availableTransitions: transitions.map(t => t.name),
+      };
+    }
+    
+    // Perform the transition
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/issue/${issueKey}/transitions`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ transition: { id: targetTransition.id } }),
+      }
+    );
+    
+    if (!response.ok) {
+      console.error('[PitWall] transitionIssue failed:', response.status);
+      return { success: false, error: `Failed to transition: ${response.status}` };
+    }
+    
+    console.log('[PitWall] Issue', issueKey, 'transitioned to', targetStatus);
+    return { success: true, newStatus: targetTransition.to?.name };
+  } catch (error) {
+    console.error('[PitWall] transitionIssue error:', error);
+    return { success: false, error: error.message };
+  }
+}
+
+/**
+ * Get available transitions for an issue
+ * @param {string} issueKey - Issue key
+ * @returns {Promise<Array>} Available transitions
+ */
+export async function getAvailableTransitions(issueKey) {
+  try {
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/issue/${issueKey}/transitions`
+    );
+    
+    if (!response.ok) {
+      return [];
+    }
+    
+    const data = await response.json();
+    return (data.transitions || []).map(t => ({
+      id: t.id,
+      name: t.name,
+      to: t.to?.name,
+    }));
+  } catch (error) {
+    console.error('[PitWall] getAvailableTransitions error:', error);
+    return [];
+  }
+}
+
+// =============================================================================
 // CONFLUENCE API HELPERS
 // =============================================================================
 
@@ -388,4 +593,185 @@ export function parseIssueEvent(event) {
     senderAccountId: user?.accountId,
     createdAt: new Date().toISOString(),
   };
+}
+
+// =============================================================================
+// SMART CONTEXT CAPTURE
+// =============================================================================
+
+/**
+ * Get full context for an issue (for auto-capture feature)
+ * @param {string} issueKey - Issue key
+ * @returns {Promise<Object>} Full issue context
+ */
+export async function getIssueFullContext(issueKey) {
+  try {
+    // Get issue details with more fields
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/issue/${issueKey}?fields=summary,description,status,priority,assignee,reporter,labels,comment,created,updated,subtasks,parent,issuelinks&expand=changelog`
+    );
+    
+    if (!response.ok) {
+      console.error('[PitWall] getIssueFullContext failed:', response.status);
+      return null;
+    }
+    
+    const issue = await response.json();
+    
+    // Extract recent comments (last 3)
+    const comments = (issue.fields?.comment?.comments || [])
+      .slice(-3)
+      .map(c => ({
+        author: c.author?.displayName,
+        body: extractTextFromADF(c.body),
+        created: c.created,
+      }));
+    
+    // Extract linked issues
+    const linkedIssues = (issue.fields?.issuelinks || []).map(link => ({
+      type: link.type?.name,
+      key: link.outwardIssue?.key || link.inwardIssue?.key,
+      summary: link.outwardIssue?.fields?.summary || link.inwardIssue?.fields?.summary,
+    }));
+    
+    // Extract recent changelog (last 5 changes)
+    const recentChanges = (issue.changelog?.histories || [])
+      .slice(-5)
+      .map(h => ({
+        author: h.author?.displayName,
+        date: h.created,
+        changes: h.items?.map(i => `${i.field}: ${i.fromString} → ${i.toString}`).join(', '),
+      }));
+    
+    return {
+      key: issue.key,
+      summary: issue.fields?.summary,
+      description: extractTextFromADF(issue.fields?.description),
+      status: issue.fields?.status?.name,
+      priority: issue.fields?.priority?.name,
+      assignee: issue.fields?.assignee?.displayName,
+      labels: issue.fields?.labels || [],
+      comments,
+      linkedIssues,
+      recentChanges,
+      subtasks: (issue.fields?.subtasks || []).map(s => ({ key: s.key, summary: s.fields?.summary })),
+      parent: issue.fields?.parent ? { key: issue.fields.parent.key, summary: issue.fields.parent.fields?.summary } : null,
+      lastUpdated: issue.fields?.updated,
+    };
+  } catch (error) {
+    console.error('[PitWall] getIssueFullContext error:', error);
+    return null;
+  }
+}
+
+// =============================================================================
+// SMART "WHAT'S NEXT" SUGGESTIONS
+// =============================================================================
+
+/**
+ * Get user's pending work items for "What's Next" feature
+ * @param {string} accountId - User's account ID
+ * @returns {Promise<Object>} Prioritized work items
+ */
+export async function getWhatsNext(accountId) {
+  try {
+    // Get assigned issues sorted by priority and due date
+    const jql = `assignee = "${accountId}" AND status NOT IN (Done, Closed, Resolved) ORDER BY priority DESC, duedate ASC, updated DESC`;
+    
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/search?jql=${encodeURIComponent(jql)}&maxResults=10&fields=key,summary,status,priority,duedate,labels,issuetype,updated`
+    );
+    
+    if (!response.ok) {
+      console.error('[PitWall] getWhatsNext search failed:', response.status);
+      return { suggestions: [], error: 'Failed to fetch issues' };
+    }
+    
+    const data = await response.json();
+    const issues = data.issues || [];
+    
+    // Categorize issues
+    const urgent = [];
+    const highPriority = [];
+    const inProgress = [];
+    const readyToStart = [];
+    
+    for (const issue of issues) {
+      const priority = issue.fields?.priority?.name?.toLowerCase() || '';
+      const status = issue.fields?.status?.name?.toLowerCase() || '';
+      const dueDate = issue.fields?.duedate;
+      const labels = issue.fields?.labels || [];
+      
+      const item = {
+        key: issue.key,
+        summary: issue.fields?.summary,
+        status: issue.fields?.status?.name,
+        priority: issue.fields?.priority?.name,
+        type: issue.fields?.issuetype?.name,
+        dueDate,
+        labels,
+        lastUpdated: issue.fields?.updated,
+      };
+      
+      // Categorize
+      if (labels.includes('urgent') || labels.includes('blocker') || priority === 'highest') {
+        urgent.push(item);
+      } else if (status.includes('progress') || status.includes('review')) {
+        inProgress.push(item);
+      } else if (priority === 'high') {
+        highPriority.push(item);
+      } else {
+        readyToStart.push(item);
+      }
+    }
+    
+    // Build smart suggestions
+    const suggestions = [];
+    
+    if (urgent.length > 0) {
+      suggestions.push({
+        type: 'urgent',
+        emoji: '🚨',
+        message: `${urgent.length} urgent issue${urgent.length > 1 ? 's' : ''} need attention!`,
+        issues: urgent.slice(0, 2),
+      });
+    }
+    
+    if (inProgress.length > 0) {
+      suggestions.push({
+        type: 'continue',
+        emoji: '▶️',
+        message: 'Continue where you left off',
+        issues: inProgress.slice(0, 2),
+      });
+    }
+    
+    if (highPriority.length > 0) {
+      suggestions.push({
+        type: 'high',
+        emoji: '⚡',
+        message: 'High priority items',
+        issues: highPriority.slice(0, 2),
+      });
+    }
+    
+    if (readyToStart.length > 0 && suggestions.length < 3) {
+      suggestions.push({
+        type: 'ready',
+        emoji: '📋',
+        message: 'Ready to start',
+        issues: readyToStart.slice(0, 2),
+      });
+    }
+    
+    return {
+      suggestions,
+      totalPending: issues.length,
+      urgentCount: urgent.length,
+      inProgressCount: inProgress.length,
+    };
+  } catch (error) {
+    console.error('[PitWall] getWhatsNext error:', error);
+    return { suggestions: [], error: error.message };
+  }
 }

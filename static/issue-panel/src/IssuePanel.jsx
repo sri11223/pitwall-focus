@@ -5,7 +5,7 @@
  * Smooth animations, micro-interactions, and premium feel
  */
 import React, { useState, useEffect, useCallback } from 'react';
-import { invoke, view } from '@forge/bridge';
+import { invoke, view, rovo } from '@forge/bridge';
 
 // ============================================================================
 // DESIGN TOKENS - Atlassian-inspired professional palette
@@ -185,9 +185,19 @@ function IssuePanel() {
   const [aiResult, setAiResult] = useState(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [showAiTest, setShowAiTest] = useState(false);
-  const [restoredContext, setRestoredContext] = useState(null); // NEW: Show restored context
-  const [contextNotes, setContextNotes] = useState(''); // NEW: Notes to save with context
+  const [restoredContext, setRestoredContext] = useState(null); // Show restored context
+  const [contextNotes, setContextNotes] = useState(''); // Notes to save with context
   const [currentIssueKey, setCurrentIssueKey] = useState(null); // Issue key from context
+  
+  // NEW: Issue context and What's Next
+  const [issueContext, setIssueContext] = useState(null);
+  const [whatsNext, setWhatsNext] = useState(null);
+  const [loadingContext, setLoadingContext] = useState(false);
+  const [loadingWhatsNext, setLoadingWhatsNext] = useState(false);
+  
+  // NEW: Live timer state
+  const [sessionStartTime, setSessionStartTime] = useState(null);
+  const [liveSeconds, setLiveSeconds] = useState(0);
   
   // Get issue key from Forge context on mount
   useEffect(() => {
@@ -204,21 +214,47 @@ function IssuePanel() {
     getIssueContext();
   }, []);
   
+  // Live timer - increment every second when session is active
+  useEffect(() => {
+    if (!sessionStartTime) {
+      setLiveSeconds(0);
+      return;
+    }
+    
+    const interval = setInterval(() => {
+      const elapsed = Math.floor((Date.now() - sessionStartTime) / 1000);
+      setLiveSeconds(elapsed);
+    }, 1000);
+    
+    return () => clearInterval(interval);
+  }, [sessionStartTime]);
+  
   // Toast notifications
   const showToast = (message, type = 'success') => {
     setToast({ message, type });
     setTimeout(() => setToast(null), 3500);
   };
   
-  // Data loading
+  // Data loading - now per-issue
   const loadStatus = useCallback(async () => {
     try {
       setLoading(true);
-      const result = await invoke('getFullPanelData');
+      // Pass issueKey to get per-issue flow state
+      const result = await invoke('getFullPanelData', { issueKey: currentIssueKey });
       if (result.success) {
         setData(result.data);
+        // RESTORE SESSION TIMER: If there's an active session, restore the startTime
+        if (result.data.isSessionActive && result.data.sessionStartTime) {
+          setSessionStartTime(result.data.sessionStartTime);
+          // Also set initial liveSeconds so timer doesn't flash 00:00
+          const elapsed = Math.floor((Date.now() - result.data.sessionStartTime) / 1000);
+          setLiveSeconds(elapsed);
+        } else {
+          setSessionStartTime(null);
+          setLiveSeconds(0);
+        }
       } else {
-        const fallback = await invoke('getFlowStatus');
+        const fallback = await invoke('getFlowStatus', { issueKey: currentIssueKey });
         if (fallback.success) setData(fallback.data);
         else setError(result.error || fallback.error);
       }
@@ -227,7 +263,7 @@ function IssuePanel() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [currentIssueKey]); // Re-load when issue changes
   
   useEffect(() => {
     loadStatus();
@@ -235,21 +271,118 @@ function IssuePanel() {
     return () => clearInterval(interval);
   }, [loadStatus]);
   
-  // Handlers
+  // Handlers - now per-issue with INSTANT UI updates
   const handleToggleFlow = async (action) => {
     setActionLoading(action);
+    
+    // INSTANT UI UPDATE - Update UI immediately before backend call
+    if (action === 'start') {
+      setData(prev => ({
+        ...prev,
+        isSessionActive: true,
+        isInFlow: false, // Building phase
+        duration: 0,
+      }));
+      // START THE LIVE TIMER
+      setSessionStartTime(Date.now());
+      setLiveSeconds(0);
+      showToast('🚦 Focus mode activated!');
+    } else {
+      // STOP THE LIVE TIMER
+      setSessionStartTime(null);
+      setLiveSeconds(0);
+      setData(prev => ({
+        ...prev,
+        isSessionActive: false,
+        isInFlow: false,
+        duration: 0,
+      }));
+      // Show toast immediately, will update with time logged after backend responds
+      showToast('🏁 Ending session...');
+    }
+    
+    // Then call backend (don't wait for UI)
     try {
-      const result = await invoke('toggleFlow', { action });
-      if (result.success) {
-        showToast(action === 'start' ? '🚦 Focus mode activated!' : '🏁 Great session!');
-        await loadStatus();
-      } else {
+      const result = await invoke('toggleFlow', { action, issueKey: currentIssueKey });
+      if (!result.success) {
+        // Revert on error
+        setSessionStartTime(null); // Reset timer on error
         showToast(result.error || 'Action failed', 'error');
+        await loadStatus(); // Reload actual state
+      } else if (action === 'start') {
+        // Load issue context when starting focus
+        loadIssueContext();
+      } else if (action === 'stop') {
+        // Show work logged message if time was logged
+        if (result.workLogResult?.success) {
+          showToast(`✅ ${result.sessionDuration}m logged to ${currentIssueKey}!`);
+        } else {
+          showToast('🏁 Great session!');
+        }
+        // Clear issue context
+        setIssueContext(null);
       }
     } catch (err) {
+      setSessionStartTime(null); // Reset timer on error
       showToast(err.message, 'error');
+      await loadStatus(); // Reload actual state on error
     } finally {
       setActionLoading(null);
+    }
+  };
+  
+  // Load issue context (Auto-Context Capture)
+  const loadIssueContext = async () => {
+    if (!currentIssueKey) return;
+    setLoadingContext(true);
+    try {
+      const result = await invoke('getIssueContext', { issueKey: currentIssueKey });
+      if (result.success) {
+        setIssueContext(result.context);
+      }
+    } catch (err) {
+      console.log('Failed to load issue context:', err);
+    } finally {
+      setLoadingContext(false);
+    }
+  };
+  
+  // Load What's Next suggestions
+  const loadWhatsNext = async () => {
+    setLoadingWhatsNext(true);
+    try {
+      const result = await invoke('getWhatsNextSuggestions');
+      if (result.success) {
+        setWhatsNext(result);
+      }
+    } catch (err) {
+      console.log('Failed to load suggestions:', err);
+    } finally {
+      setLoadingWhatsNext(false);
+    }
+  };
+  
+  // Load What's Next on mount
+  useEffect(() => {
+    if (currentIssueKey) {
+      loadWhatsNext();
+    }
+  }, [currentIssueKey]);
+  
+  // Simulate a deflection (for demos/testing)
+  const simulateDeflection = async () => {
+    try {
+      const result = await invoke('simulateDeflection', { issueKey: currentIssueKey });
+      if (result.success) {
+        showToast(result.message);
+        // Update blocked count immediately
+        setData(prev => ({
+          ...prev,
+          blockedCount: result.blockedCount,
+        }));
+      }
+    } catch (err) {
+      console.log('Failed to simulate deflection:', err);
     }
   };
   
@@ -376,12 +509,27 @@ function IssuePanel() {
   
   const totalTimeSaved = timeSaved || blockedCount * 23;
   const dollarValue = Math.round((totalTimeSaved / 60) * 60);
-  const time = formatDuration(duration);
   
-  // Flow state - use isSessionActive to determine if session is running
+  // USE LIVE TIMER when session is active, otherwise use backend duration
+  const displayMinutes = Math.floor(liveSeconds / 60);
+  const displaySeconds = liveSeconds % 60;
+  const time = sessionStartTime 
+    ? { minutes: displayMinutes.toString().padStart(2, '0'), seconds: displaySeconds.toString().padStart(2, '0') }
+    : formatDuration(duration);
+  
+  // Check if in deep flow (2+ minutes)
+  const liveMinutes = liveSeconds / 60;
+  const isInDeepFlow = sessionStartTime && liveMinutes >= 2;
+  
+  // Flow state - use live timer for real-time updates
   // idle: no session | building: session active but < 2min | active: session active and >= 2min
-  const flowState = isSessionActive ? (isInFlow ? 'active' : 'building') : 'idle';
+  const flowState = sessionStartTime 
+    ? (isInDeepFlow ? 'active' : 'building') 
+    : (isSessionActive ? (isInFlow ? 'active' : 'building') : 'idle');
   
+  // Minutes remaining until protected
+  const minutesUntilProtected = Math.max(0, 2 - Math.floor(liveMinutes));
+
   // ============================================================================
   // RENDER: Main UI
   // ============================================================================
@@ -440,7 +588,7 @@ function IssuePanel() {
               </div>
               <div style={styles.flowSubtitle}>
                 {flowState === 'active' ? '🟢 All non-urgent notifications blocked'
-                  : flowState === 'building' ? `⏳ ${Math.max(0, 2 - Math.floor(duration))} min until protected`
+                  : flowState === 'building' ? `⏳ ${minutesUntilProtected} min until protected`
                   : 'Start a focus session to protect your flow'}
               </div>
             </div>
@@ -466,18 +614,232 @@ function IssuePanel() {
       {/* ======== STATS GRID ======== */}
       <div style={styles.statsGrid}>
         {[
-          { icon: '🛡️', value: blockedCount, label: 'Deflected', color: tokens.colors.brand },
+          { icon: '🛡️', value: blockedCount, label: 'Deflected', color: tokens.colors.brand, onClick: simulateDeflection, clickable: true },
           { icon: '⏱️', value: todayFlowFormatted, label: 'Focus Time', color: tokens.colors.successBold },
           { icon: '⚡', value: `${totalTimeSaved}m`, label: 'Time Saved', color: tokens.colors.warningBold },
           { icon: '💰', value: `$${dollarValue}`, label: 'Value', color: tokens.colors.discoverySubtle, textColor: tokens.colors.discovery },
         ].map((stat, i) => (
-          <div key={i} style={styles.statCard}>
+          <div 
+            key={i} 
+            style={{
+              ...styles.statCard,
+              cursor: stat.clickable ? 'pointer' : 'default',
+              position: 'relative',
+            }}
+            onClick={stat.onClick}
+            title={stat.clickable ? 'Click to simulate a deflection (demo)' : undefined}
+          >
             <div style={styles.statIcon}>{stat.icon}</div>
             <div style={{...styles.statValue, color: stat.textColor || tokens.colors.text }}>{stat.value}</div>
             <div style={styles.statLabel}>{stat.label}</div>
+            {stat.clickable && (
+              <div style={{
+                position: 'absolute',
+                bottom: '2px',
+                right: '2px',
+                fontSize: '8px',
+                color: tokens.colors.textSubtlest,
+              }}>+</div>
+            )}
           </div>
         ))}
       </div>
+      
+      {/* ======== WHAT'S NEXT - Smart Suggestions ======== */}
+      <section style={styles.section}>
+        <div style={styles.sectionHeader}>
+          <span style={styles.sectionIcon}>🎯</span>
+          <span style={styles.sectionTitle}>What's Next</span>
+          <button 
+            onClick={loadWhatsNext} 
+            style={{
+              background: 'none',
+              border: 'none',
+              cursor: 'pointer',
+              fontSize: '14px',
+              marginLeft: 'auto',
+              color: tokens.colors.brand,
+            }}
+          >
+            {loadingWhatsNext ? '...' : '🔄'}
+          </button>
+        </div>
+        
+        {loadingWhatsNext ? (
+          <div style={{ textAlign: 'center', padding: '16px', color: tokens.colors.textSubtle }}>
+            Loading suggestions...
+          </div>
+        ) : whatsNext?.suggestions?.length > 0 ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {whatsNext.suggestions.map((suggestion, idx) => (
+              <div key={idx} style={{
+                background: suggestion.type === 'urgent' ? tokens.colors.dangerSubtle 
+                  : suggestion.type === 'continue' ? tokens.colors.successSubtle 
+                  : tokens.colors.backgroundSunken,
+                padding: '12px',
+                borderRadius: tokens.radius.md,
+                border: `1px solid ${suggestion.type === 'urgent' ? tokens.colors.dangerBold : tokens.colors.border}`,
+              }}>
+                <div style={{ 
+                  fontSize: '13px', 
+                  fontWeight: 600, 
+                  marginBottom: '8px',
+                  color: suggestion.type === 'urgent' ? tokens.colors.danger : tokens.colors.text,
+                }}>
+                  {suggestion.emoji} {suggestion.message}
+                </div>
+                {suggestion.issues?.map((issue, i) => (
+                  <div key={i} style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px',
+                    padding: '6px 0',
+                    borderTop: i > 0 ? `1px solid ${tokens.colors.border}` : 'none',
+                  }}>
+                    <span style={{ 
+                      fontFamily: 'monospace', 
+                      fontSize: '11px', 
+                      background: tokens.colors.backgroundHovered,
+                      padding: '2px 6px',
+                      borderRadius: '4px',
+                      fontWeight: 600,
+                    }}>
+                      {issue.key}
+                    </span>
+                    <span style={{ fontSize: '12px', color: tokens.colors.text, flex: 1 }}>
+                      {issue.summary?.slice(0, 40)}{issue.summary?.length > 40 ? '...' : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ))}
+            <div style={{ fontSize: '11px', color: tokens.colors.textSubtlest, textAlign: 'center', marginTop: '4px' }}>
+              {whatsNext.totalPending} pending issues • {whatsNext.urgentCount || 0} urgent
+            </div>
+          </div>
+        ) : (
+          <div style={{ 
+            textAlign: 'center', 
+            padding: '20px', 
+            color: tokens.colors.textSubtle,
+            background: tokens.colors.backgroundSunken,
+            borderRadius: tokens.radius.md,
+          }}>
+            ✅ All caught up! No pending issues.
+          </div>
+        )}
+      </section>
+      
+      {/* ======== ISSUE CONTEXT - Auto-captured when in focus ======== */}
+      {(flowState === 'active' || flowState === 'building') && issueContext && (
+        <section style={styles.section}>
+          <div style={styles.sectionHeader}>
+            <span style={styles.sectionIcon}>📋</span>
+            <span style={styles.sectionTitle}>Issue Context</span>
+          </div>
+          
+          <div style={{
+            background: tokens.colors.backgroundSunken,
+            padding: '12px',
+            borderRadius: tokens.radius.md,
+            fontSize: '13px',
+          }}>
+            {/* Issue Summary */}
+            <div style={{ marginBottom: '12px' }}>
+              <div style={{ fontWeight: 600, color: tokens.colors.text, marginBottom: '4px' }}>
+                {currentIssueKey}: {issueContext.summary}
+              </div>
+              <div style={{ 
+                display: 'flex', 
+                gap: '8px', 
+                flexWrap: 'wrap',
+                marginTop: '4px',
+              }}>
+                <span style={{
+                  fontSize: '11px',
+                  background: tokens.colors.brand,
+                  color: 'white',
+                  padding: '2px 8px',
+                  borderRadius: '10px',
+                }}>
+                  {issueContext.status}
+                </span>
+                {issueContext.priority && (
+                  <span style={{
+                    fontSize: '11px',
+                    background: tokens.colors.warningSubtle,
+                    color: tokens.colors.warning,
+                    padding: '2px 8px',
+                    borderRadius: '10px',
+                  }}>
+                    {issueContext.priority}
+                  </span>
+                )}
+              </div>
+            </div>
+            
+            {/* Last Activity Summary */}
+            {issueContext.lastTimeSummary && (
+              <div style={{
+                background: tokens.colors.discoverySubtle,
+                padding: '10px',
+                borderRadius: tokens.radius.sm,
+                marginBottom: '12px',
+                borderLeft: `3px solid ${tokens.colors.discovery}`,
+              }}>
+                <div style={{ fontSize: '11px', color: tokens.colors.discovery, fontWeight: 600, marginBottom: '4px' }}>
+                  📌 WHERE YOU LEFT OFF
+                </div>
+                <div style={{ fontSize: '12px', color: tokens.colors.text }}>
+                  {issueContext.lastTimeSummary}
+                </div>
+              </div>
+            )}
+            
+            {/* Recent Comments */}
+            {issueContext.comments?.length > 0 && (
+              <div style={{ marginBottom: '12px' }}>
+                <div style={{ fontSize: '11px', color: tokens.colors.textSubtle, fontWeight: 600, marginBottom: '6px' }}>
+                  💬 RECENT COMMENTS
+                </div>
+                {issueContext.comments.slice(-2).map((comment, i) => (
+                  <div key={i} style={{
+                    fontSize: '12px',
+                    padding: '8px',
+                    background: 'white',
+                    borderRadius: tokens.radius.sm,
+                    marginBottom: '4px',
+                  }}>
+                    <span style={{ fontWeight: 600 }}>{comment.author}:</span>{' '}
+                    {comment.body?.slice(0, 80)}{comment.body?.length > 80 ? '...' : ''}
+                  </div>
+                ))}
+              </div>
+            )}
+            
+            {/* Linked Issues */}
+            {issueContext.linkedIssues?.length > 0 && (
+              <div>
+                <div style={{ fontSize: '11px', color: tokens.colors.textSubtle, fontWeight: 600, marginBottom: '6px' }}>
+                  🔗 LINKED ISSUES
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                  {issueContext.linkedIssues.slice(0, 3).map((link, i) => (
+                    <span key={i} style={{
+                      fontSize: '11px',
+                      background: tokens.colors.backgroundHovered,
+                      padding: '4px 8px',
+                      borderRadius: '4px',
+                    }}>
+                      {link.key}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+      )}
       
       {/* ======== FLOW CONTROLS ======== */}
       <section style={styles.section}>
@@ -525,6 +887,50 @@ function IssuePanel() {
             </button>
           )}
         </div>
+        
+        {/* ======== ASK PITWALL (Level 3: Rovo Integration) ======== */}
+        <button
+          style={{
+            ...styles.button.discovery,
+            width: '100%',
+            marginTop: tokens.spacing.sm,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '8px',
+          }}
+          onClick={async () => {
+            try {
+              // Try the rovo bridge API first
+              if (typeof rovo !== 'undefined' && rovo.requestAgentConversation) {
+                await rovo.requestAgentConversation({
+                  agentId: 'pitwall-focus-agent',
+                  initialMessage: currentIssueKey 
+                    ? `I'm working on issue ${currentIssueKey}. Check my flow status and help me stay focused.`
+                    : 'Check my flow status and help me start a focus session.',
+                });
+              } else if (typeof rovo !== 'undefined' && rovo.open) {
+                // Fallback to rovo.open
+                await rovo.open({
+                  agentId: 'pitwall-focus-agent',
+                  message: currentIssueKey 
+                    ? `I'm working on issue ${currentIssueKey}. Check my flow status.`
+                    : 'Check my flow status.',
+                });
+              } else {
+                // Direct navigation fallback - open Rovo in new context
+                showToast('💡 Open Rovo Chat from the top navigation and search for "PitWall Race Engineer"', 'info');
+              }
+            } catch (err) {
+              // Rovo might not be available in all environments
+              console.log('Rovo integration error:', err);
+              showToast('💡 Open Rovo Chat from the top navigation bar and search for "PitWall Race Engineer"', 'info');
+            }
+          }}
+        >
+          <span style={{ fontSize: '16px' }}>✨</span>
+          Ask PitWall Engineer
+        </button>
       </section>
       
       {/* ======== CONTEXT MANAGER ======== */}

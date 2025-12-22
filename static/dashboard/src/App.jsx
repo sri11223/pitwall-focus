@@ -22,6 +22,14 @@ function App() {
       try {
         const ctx = await view.getContext();
         setContext(ctx);
+        
+        // Auto-clear any stale ghost sessions on load
+        try {
+          await invoke('clearStaleSessions');
+          console.log('[PitWall] Cleared stale sessions');
+        } catch (e) {
+          console.log('[PitWall] Could not clear stale sessions:', e);
+        }
       } catch (error) {
         console.error('Failed to get context:', error);
       } finally {
