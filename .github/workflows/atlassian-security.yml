@@ -1,0 +1,218 @@
+# PitWall Focus - Security Scanning
+# Atlassian security best practices for Forge apps
+
+name: 🔒 Security Scan
+
+on:
+  schedule:
+    # Run weekly on Sundays at midnight
+    - cron: '0 0 * * 0'
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  NODE_VERSION: '18.x'
+
+jobs:
+  # ============================================
+  # 🔒 Dependency Audit
+  # ============================================
+  dependency-audit:
+    name: 🔒 Dependency Audit
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: 📚 Install dependencies
+        run: npm ci
+
+      - name: 🔒 NPM Audit
+        run: |
+          echo "## 🔒 NPM Security Audit" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          npm audit --json > audit-report.json || true
+          
+          # Parse and display results
+          if [ -f audit-report.json ]; then
+            echo "### Vulnerability Summary" >> $GITHUB_STEP_SUMMARY
+            cat audit-report.json | jq '.metadata.vulnerabilities' >> $GITHUB_STEP_SUMMARY || echo "No vulnerabilities data" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: 📤 Upload audit report
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-report
+          path: audit-report.json
+          retention-days: 30
+
+  # ============================================
+  # 🛡️ CodeQL Analysis
+  # ============================================
+  codeql:
+    name: 🛡️ CodeQL Analysis
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 🛡️ Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: javascript
+
+      - name: 🔍 Autobuild
+        uses: github/codeql-action/autobuild@v3
+
+      - name: 🛡️ Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:javascript"
+
+  # ============================================
+  # 🔐 Secret Scanning
+  # ============================================
+  secret-scan:
+    name: 🔐 Secret Scanning
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 🔐 TruffleHog Scan
+        uses: trufflesecurity/trufflehog@main
+        with:
+          path: ./
+          base: ""
+          head: HEAD
+          extra_args: --only-verified
+        continue-on-error: true
+
+      - name: 🔍 Check for common secrets
+        run: |
+          echo "## 🔐 Secret Scan Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # Check for common secret patterns
+          patterns=(
+            "FORGE_API_TOKEN"
+            "GEMINI_API_KEY"
+            "password"
+            "secret"
+            "api_key"
+            "apikey"
+          )
+          
+          found=0
+          for pattern in "${patterns[@]}"; do
+            if grep -rni "$pattern" --include="*.js" --include="*.jsx" --include="*.ts" --include="*.tsx" src/ static/ 2>/dev/null | grep -v "process.env" | grep -v ".example" | head -5; then
+              echo "⚠️ Potential secret pattern found: $pattern" >> $GITHUB_STEP_SUMMARY
+              found=1
+            fi
+          done
+          
+          if [ $found -eq 0 ]; then
+            echo "✅ No hardcoded secrets detected" >> $GITHUB_STEP_SUMMARY
+          fi
+
+  # ============================================
+  # 🔍 Forge Security Check
+  # ============================================
+  forge-security:
+    name: 🔍 Forge Security Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 🔍 Check Forge Permissions
+        run: |
+          echo "## 🔍 Forge Security Analysis" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          echo "### Permissions Audit" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # Check for external permissions
+          if grep -q "external:" manifest.yml; then
+            echo "⚠️ **External Permissions Found:**" >> $GITHUB_STEP_SUMMARY
+            grep -A 10 "external:" manifest.yml >> $GITHUB_STEP_SUMMARY
+          else
+            echo "✅ No external permissions" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # Check for storage permissions
+          if grep -q "storage" manifest.yml; then
+            echo "📦 **Storage Permissions Found**" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          # Check for scopes
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### OAuth Scopes" >> $GITHUB_STEP_SUMMARY
+          if grep -q "scopes:" manifest.yml; then
+            grep -A 20 "scopes:" manifest.yml | grep "^\s*-" | head -15 >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: 🔒 Check for unsafe patterns
+        run: |
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Code Safety Check" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # Check for eval usage
+          if grep -rn "eval(" src/ 2>/dev/null; then
+            echo "❌ **eval() usage detected - security risk!**" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "✅ No eval() usage" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          # Check for innerHTML
+          if grep -rn "innerHTML" src/ static/ 2>/dev/null | grep -v "node_modules"; then
+            echo "⚠️ **innerHTML usage detected - verify XSS safety**" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "✅ No innerHTML usage" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          # Check for dangerouslySetInnerHTML
+          if grep -rn "dangerouslySetInnerHTML" src/ static/ 2>/dev/null | grep -v "node_modules"; then
+            echo "⚠️ **dangerouslySetInnerHTML usage detected - verify XSS safety**" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "✅ No dangerouslySetInnerHTML usage" >> $GITHUB_STEP_SUMMARY
+          fi
+
+  # ============================================
+  # 📊 Security Summary
+  # ============================================
+  security-summary:
+    name: 📊 Security Summary
+    runs-on: ubuntu-latest
+    needs: [dependency-audit, secret-scan, forge-security]
+    if: always()
+    steps:
+      - name: 📊 Generate Summary
+        run: |
+          echo "## 🔒 Security Scan Complete" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Scan Results" >> $GITHUB_STEP_SUMMARY
+          echo "| Check | Status |" >> $GITHUB_STEP_SUMMARY
+          echo "|-------|--------|" >> $GITHUB_STEP_SUMMARY
+          echo "| Dependency Audit | ${{ needs.dependency-audit.result == 'success' && '✅' || '⚠️' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Secret Scanning | ${{ needs.secret-scan.result == 'success' && '✅' || '⚠️' }} |" >> $GITHUB_STEP_SUMMARY
+          echo "| Forge Security | ${{ needs.forge-security.result == 'success' && '✅' || '⚠️' }} |" >> $GITHUB_STEP_SUMMARY

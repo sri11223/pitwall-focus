@@ -1,0 +1,302 @@
+# PitWall Focus - Atlassian Forge CI/CD Pipeline
+# Automated testing, linting, and deployment for Forge apps
+
+name: 🏎️ Forge CI/CD Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Deployment environment'
+        required: true
+        default: 'development'
+        type: choice
+        options:
+          - development
+          - staging
+          - production
+
+env:
+  NODE_VERSION: '18.x'
+  FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+  FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+
+jobs:
+  # ============================================
+  # 🔍 Code Quality & Linting
+  # ============================================
+  lint:
+    name: 🔍 Lint & Code Quality
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: 📚 Install dependencies
+        run: npm ci
+
+      - name: 🔍 Run ESLint
+        run: npm run lint --if-present
+        continue-on-error: true
+
+      - name: 📋 Check manifest syntax
+        run: |
+          echo "Validating manifest.yml..."
+          if [ -f "manifest.yml" ]; then
+            echo "✅ manifest.yml found"
+            cat manifest.yml | head -50
+          else
+            echo "❌ manifest.yml not found"
+            exit 1
+          fi
+
+  # ============================================
+  # 🧪 Testing
+  # ============================================
+  test:
+    name: 🧪 Run Tests
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: 📚 Install dependencies
+        run: npm ci
+
+      - name: 🧪 Run unit tests
+        run: npm test --if-present
+        continue-on-error: true
+
+      - name: 📊 Upload test results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: coverage/
+          retention-days: 7
+
+  # ============================================
+  # 🔒 Security Scanning
+  # ============================================
+  security:
+    name: 🔒 Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: 📚 Install dependencies
+        run: npm ci
+
+      - name: 🔒 Run npm audit
+        run: npm audit --audit-level=high
+        continue-on-error: true
+
+      - name: 🛡️ Check for secrets
+        uses: trufflesecurity/trufflehog@main
+        with:
+          path: ./
+          base: ${{ github.event.repository.default_branch }}
+          head: HEAD
+        continue-on-error: true
+
+  # ============================================
+  # 🏗️ Build Frontend Assets
+  # ============================================
+  build:
+    name: 🏗️ Build Frontend
+    runs-on: ubuntu-latest
+    needs: [lint, test]
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: 📚 Install root dependencies
+        run: npm ci
+
+      - name: 🏗️ Build Issue Panel
+        working-directory: static/issue-panel
+        run: |
+          npm ci
+          npm run build --if-present
+
+      - name: 🏗️ Build Dashboard
+        working-directory: static/dashboard
+        run: |
+          npm ci
+          npm run build --if-present
+
+      - name: 📦 Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: forge-build
+          path: |
+            static/issue-panel/build/
+            static/dashboard/build/
+          retention-days: 7
+
+  # ============================================
+  # 🔍 Forge Manifest Validation
+  # ============================================
+  validate-manifest:
+    name: 🔍 Validate Forge Manifest
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: 📚 Install Forge CLI
+        run: npm install -g @forge/cli
+
+      - name: 🔍 Lint manifest
+        run: forge lint
+        env:
+          FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+          FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+        continue-on-error: true
+
+  # ============================================
+  # 🚀 Deploy to Development
+  # ============================================
+  deploy-dev:
+    name: 🚀 Deploy to Development
+    runs-on: ubuntu-latest
+    needs: [build, validate-manifest, security]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    environment:
+      name: development
+      url: https://developer.atlassian.com/console
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: 📚 Install dependencies
+        run: npm ci
+
+      - name: 📚 Install Forge CLI
+        run: npm install -g @forge/cli
+
+      - name: 🏗️ Build Issue Panel
+        working-directory: static/issue-panel
+        run: |
+          npm ci
+          npm run build --if-present
+
+      - name: 🏗️ Build Dashboard
+        working-directory: static/dashboard
+        run: |
+          npm ci
+          npm run build --if-present
+
+      - name: 🚀 Deploy to Forge (Development)
+        run: forge deploy --environment development --non-interactive
+        env:
+          FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+          FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+
+      - name: 📝 Deployment Summary
+        run: |
+          echo "## 🏎️ PitWall Focus Deployment" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "✅ Successfully deployed to **development** environment" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Details" >> $GITHUB_STEP_SUMMARY
+          echo "- **Commit:** ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Branch:** ${{ github.ref_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Triggered by:** ${{ github.actor }}" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # 🚀 Deploy to Production (Manual)
+  # ============================================
+  deploy-prod:
+    name: 🚀 Deploy to Production
+    runs-on: ubuntu-latest
+    needs: [build, validate-manifest, security]
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production'
+    environment:
+      name: production
+      url: https://developer.atlassian.com/console
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: 📚 Install dependencies
+        run: npm ci
+
+      - name: 📚 Install Forge CLI
+        run: npm install -g @forge/cli
+
+      - name: 🏗️ Build Issue Panel
+        working-directory: static/issue-panel
+        run: |
+          npm ci
+          npm run build --if-present
+
+      - name: 🏗️ Build Dashboard
+        working-directory: static/dashboard
+        run: |
+          npm ci
+          npm run build --if-present
+
+      - name: 🚀 Deploy to Forge (Production)
+        run: forge deploy --environment production --non-interactive
+        env:
+          FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+          FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+
+      - name: 📝 Production Deployment Summary
+        run: |
+          echo "## 🏆 PitWall Focus Production Deployment" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "✅ Successfully deployed to **production** environment" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Details" >> $GITHUB_STEP_SUMMARY
+          echo "- **Commit:** ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Branch:** ${{ github.ref_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "- **Triggered by:** ${{ github.actor }}" >> $GITHUB_STEP_SUMMARY

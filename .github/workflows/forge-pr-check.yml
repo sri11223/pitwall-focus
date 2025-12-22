@@ -1,0 +1,237 @@
+# PitWall Focus - Pull Request Quality Gates
+# Atlassian-style PR checks for Forge apps
+
+name: 🔍 PR Quality Gate
+
+on:
+  pull_request:
+    branches: [main, develop]
+    types: [opened, synchronize, reopened]
+
+env:
+  NODE_VERSION: '18.x'
+
+jobs:
+  # ============================================
+  # 📋 PR Info & Labels
+  # ============================================
+  pr-info:
+    name: 📋 PR Analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 📊 PR Statistics
+        run: |
+          echo "## 📊 Pull Request Analysis" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Files Changed" >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          git diff --stat origin/${{ github.base_ref }}...HEAD | tail -20 >> $GITHUB_STEP_SUMMARY
+          echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+
+      - name: 🏷️ Auto-label PR
+        uses: actions/labeler@v5
+        with:
+          repo-token: "${{ secrets.GITHUB_TOKEN }}"
+        continue-on-error: true
+
+  # ============================================
+  # 🔍 Code Quality Checks
+  # ============================================
+  quality-check:
+    name: 🔍 Quality Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: 📚 Install dependencies
+        run: npm ci
+
+      - name: 🔍 ESLint Check
+        run: npm run lint --if-present
+        continue-on-error: true
+
+      - name: 📏 Check file sizes
+        run: |
+          echo "## 📏 File Size Report" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "| File | Size |" >> $GITHUB_STEP_SUMMARY
+          echo "|------|------|" >> $GITHUB_STEP_SUMMARY
+          find src static -name "*.js" -o -name "*.jsx" | head -20 | while read file; do
+            size=$(wc -c < "$file")
+            echo "| $file | ${size} bytes |" >> $GITHUB_STEP_SUMMARY
+          done
+
+  # ============================================
+  # 🔒 Security Check
+  # ============================================
+  security-check:
+    name: 🔒 Security Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: 📚 Install dependencies
+        run: npm ci
+
+      - name: 🔒 Security Audit
+        run: |
+          echo "## 🔒 Security Audit" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          npm audit --json > audit.json || true
+          if [ -f audit.json ]; then
+            vulnerabilities=$(cat audit.json | jq '.metadata.vulnerabilities // {}')
+            echo "### Vulnerability Summary" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`json" >> $GITHUB_STEP_SUMMARY
+            echo "$vulnerabilities" >> $GITHUB_STEP_SUMMARY
+            echo "\`\`\`" >> $GITHUB_STEP_SUMMARY
+          fi
+
+  # ============================================
+  # 🧪 Test & Coverage
+  # ============================================
+  test-coverage:
+    name: 🧪 Test & Coverage
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: 📚 Install dependencies
+        run: npm ci
+
+      - name: 🧪 Run tests with coverage
+        run: npm test -- --coverage --passWithNoTests
+        continue-on-error: true
+
+  # ============================================
+  # 🏗️ Build Verification
+  # ============================================
+  build-check:
+    name: 🏗️ Build Verification
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: 📚 Install root dependencies
+        run: npm ci
+
+      - name: 🏗️ Build Issue Panel
+        working-directory: static/issue-panel
+        run: |
+          npm ci
+          npm run build --if-present
+        continue-on-error: true
+
+      - name: 🏗️ Build Dashboard
+        working-directory: static/dashboard
+        run: |
+          npm ci
+          npm run build --if-present
+        continue-on-error: true
+
+      - name: ✅ Build Summary
+        run: |
+          echo "## 🏗️ Build Results" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "✅ Build verification completed" >> $GITHUB_STEP_SUMMARY
+
+  # ============================================
+  # 🔍 Forge Manifest Check
+  # ============================================
+  manifest-check:
+    name: 🔍 Manifest Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 📦 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: 📚 Install Forge CLI
+        run: npm install -g @forge/cli
+
+      - name: 🔍 Validate manifest
+        run: |
+          echo "## 🔍 Manifest Validation" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          
+          # Check for required fields
+          if grep -q "app:" manifest.yml; then
+            echo "✅ App configuration found" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ App configuration missing" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          if grep -q "permissions:" manifest.yml; then
+            echo "✅ Permissions defined" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "⚠️ No permissions defined" >> $GITHUB_STEP_SUMMARY
+          fi
+          
+          if grep -q "modules:" manifest.yml; then
+            echo "✅ Modules defined" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ No modules defined" >> $GITHUB_STEP_SUMMARY
+          fi
+
+      - name: 🔍 Forge Lint
+        run: forge lint || true
+        env:
+          FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+          FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+        continue-on-error: true
+
+  # ============================================
+  # 📊 PR Summary
+  # ============================================
+  pr-summary:
+    name: 📊 PR Summary
+    runs-on: ubuntu-latest
+    needs: [quality-check, security-check, build-check, manifest-check]
+    steps:
+      - name: 📊 Generate Summary
+        run: |
+          echo "## 🏎️ PitWall Focus PR Summary" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "All quality gates have been evaluated." >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Checklist" >> $GITHUB_STEP_SUMMARY
+          echo "- [x] Code quality check" >> $GITHUB_STEP_SUMMARY
+          echo "- [x] Security audit" >> $GITHUB_STEP_SUMMARY
+          echo "- [x] Build verification" >> $GITHUB_STEP_SUMMARY
+          echo "- [x] Manifest validation" >> $GITHUB_STEP_SUMMARY

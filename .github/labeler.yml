@@ -1,0 +1,78 @@
+# Auto-labeling rules for Pull Requests
+# Used by PR Quality Gate workflow
+
+# 🔧 Backend/Forge changes
+forge:
+  - changed-files:
+      - any-glob-to-any-file: 'src/**/*'
+      - any-glob-to-any-file: 'manifest.yml'
+
+# 🎨 Frontend changes
+frontend:
+  - changed-files:
+      - any-glob-to-any-file: 'static/**/*'
+
+# 📊 Dashboard changes
+dashboard:
+  - changed-files:
+      - any-glob-to-any-file: 'static/dashboard/**/*'
+
+# 🎯 Issue Panel changes
+issue-panel:
+  - changed-files:
+      - any-glob-to-any-file: 'static/issue-panel/**/*'
+
+# 🤖 AI/ML related
+ai:
+  - changed-files:
+      - any-glob-to-any-file: '**/ai*.js'
+      - any-glob-to-any-file: '**/classifier*.js'
+      - any-glob-to-any-file: '**/rovo*.js'
+      - any-glob-to-any-file: '**/gemini*.js'
+
+# 📝 Documentation
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: '**/*.md'
+      - any-glob-to-any-file: 'docs/**/*'
+
+# ⚙️ Configuration
+config:
+  - changed-files:
+      - any-glob-to-any-file: 'manifest.yml'
+      - any-glob-to-any-file: 'package.json'
+      - any-glob-to-any-file: '*.config.js'
+      - any-glob-to-any-file: '.github/**/*'
+
+# 🎨 Styling
+styling:
+  - changed-files:
+      - any-glob-to-any-file: '**/*.css'
+      - any-glob-to-any-file: '**/*.scss'
+
+# 🧪 Tests
+tests:
+  - changed-files:
+      - any-glob-to-any-file: '**/*.test.js'
+      - any-glob-to-any-file: '**/*.spec.js'
+      - any-glob-to-any-file: '__tests__/**/*'
+
+# 📦 Dependencies
+dependencies:
+  - changed-files:
+      - any-glob-to-any-file: 'package.json'
+      - any-glob-to-any-file: 'package-lock.json'
+
+# 🔒 Security related
+security:
+  - changed-files:
+      - any-glob-to-any-file: '**/auth*.js'
+      - any-glob-to-any-file: '**/security*.js'
+      - any-glob-to-any-file: '**/permission*.js'
+
+# 🏎️ Flow/Focus features
+flow-feature:
+  - changed-files:
+      - any-glob-to-any-file: '**/flow*.js'
+      - any-glob-to-any-file: '**/focus*.js'
+      - any-glob-to-any-file: '**/context*.js'
