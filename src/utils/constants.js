@@ -143,30 +143,36 @@ export const METRICS_CONFIG = {
 // =============================================================================
 // STORAGE KEYS
 // =============================================================================
+// Helper to shorten userId for storage keys (max 100 chars total)
+const shortId = (userId) => {
+  // Take last 12 chars of userId to keep keys short
+  return userId ? userId.slice(-12) : 'unknown';
+};
+
 export const STORAGE_KEYS = {
-  // Flow sessions: flowSessions:{userId}:{date}
-  flowSessions: (userId, date) => `flowSessions:${userId}:${date}`,
+  // Flow sessions: fs:{shortId}:{date}
+  flowSessions: (userId, date) => `fs:${shortId(userId)}:${date}`,
   
-  // Current flow state: flowState:{userId}
-  flowState: (userId) => `flowState:${userId}`,
+  // Current flow state: flow:{shortId}
+  flowState: (userId) => `flow:${shortId(userId)}`,
   
-  // Blocked notifications: blocked:{userId}:{date}
-  blockedNotifications: (userId, date) => `blocked:${userId}:${date}`,
+  // Blocked notifications: blk:{shortId}:{date}
+  blockedNotifications: (userId, date) => `blk:${shortId(userId)}:${date}`,
   
-  // Delivered urgent: urgent:{userId}:{date}
-  urgentNotifications: (userId, date) => `urgent:${userId}:${date}`,
+  // Delivered urgent: urg:{shortId}:{date}
+  urgentNotifications: (userId, date) => `urg:${shortId(userId)}:${date}`,
   
-  // Saved context: context:{userId}
-  savedContext: (userId) => `context:${userId}`,
+  // Saved context: ctx:{shortId}
+  savedContext: (userId) => `ctx:${shortId(userId)}`,
   
-  // User preferences: prefs:{userId}
-  userPreferences: (userId) => `prefs:${userId}`,
+  // User preferences: prf:{shortId}
+  userPreferences: (userId) => `prf:${shortId(userId)}`,
   
-  // Daily metrics: metrics:{userId}:{date}
-  dailyMetrics: (userId, date) => `metrics:${userId}:${date}`,
+  // Daily metrics: met:{shortId}:{date}
+  dailyMetrics: (userId, date) => `met:${shortId(userId)}:${date}`,
   
-  // Team metrics: teamMetrics:{date}
-  teamMetrics: (date) => `teamMetrics:${date}`,
+  // Team metrics: team:{date}
+  teamMetrics: (date) => `team:${date}`,
 };
 
 // =============================================================================

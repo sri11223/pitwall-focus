@@ -185,6 +185,8 @@ function IssuePanel() {
   const [aiResult, setAiResult] = useState(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [showAiTest, setShowAiTest] = useState(false);
+  const [restoredContext, setRestoredContext] = useState(null); // NEW: Show restored context
+  const [contextNotes, setContextNotes] = useState(''); // NEW: Notes to save with context
   
   // Toast notifications
   const showToast = (message, type = 'success') => {
@@ -238,9 +240,10 @@ function IssuePanel() {
   const handleSaveContext = async () => {
     setActionLoading('save');
     try {
-      const result = await invoke('saveContext', {});
+      const result = await invoke('saveContext', { notes: contextNotes });
       if (result.success) {
         showToast('💾 Context saved successfully!');
+        setContextNotes(''); // Clear notes after saving
         await loadStatus();
       } else {
         showToast(result.error || 'Save failed', 'error');
@@ -256,8 +259,10 @@ function IssuePanel() {
     setActionLoading('restore');
     try {
       const result = await invoke('restoreContext');
-      if (result.success) {
-        showToast('🔄 Context restored!');
+      if (result.success && result.context) {
+        // Show the restored context in a modal/card
+        setRestoredContext(result.context);
+        showToast('🔄 Context restored! See your notes below.');
         await loadStatus();
       } else {
         showToast(result.message || 'No context found', 'error');
@@ -538,18 +543,146 @@ function IssuePanel() {
             </div>
           </div>
         ) : (
-          <button
-            style={{
-              ...styles.button.subtle,
-              width: '100%',
-              opacity: actionLoading === 'save' ? 0.7 : 1,
-            }}
-            onClick={handleSaveContext}
-            disabled={actionLoading}
-          >
-            <span style={styles.buttonIcon}>💾</span>
-            Save Current Context
-          </button>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: tokens.spacing.sm }}>
+            <textarea
+              value={contextNotes}
+              onChange={(e) => setContextNotes(e.target.value)}
+              placeholder="What are you working on? (e.g., 'Fixing login bug on line 234, checking auth.js')"
+              style={{
+                width: '100%',
+                minHeight: '80px',
+                padding: tokens.spacing.md,
+                borderRadius: tokens.radius.md,
+                border: `1px solid ${tokens.colors.border}`,
+                fontSize: '14px',
+                fontFamily: 'inherit',
+                resize: 'vertical',
+                outline: 'none',
+                transition: 'border-color 0.2s ease',
+              }}
+              onFocus={(e) => e.target.style.borderColor = tokens.colors.brand}
+              onBlur={(e) => e.target.style.borderColor = tokens.colors.border}
+            />
+            <button
+              style={{
+                ...styles.button.primary,
+                width: '100%',
+                opacity: actionLoading === 'save' ? 0.7 : 1,
+              }}
+              onClick={handleSaveContext}
+              disabled={actionLoading}
+            >
+              <span style={styles.buttonIcon}>💾</span>
+              Save Context & Notes
+            </button>
+          </div>
+        )}
+        
+        {/* ======== RESTORED CONTEXT DISPLAY ======== */}
+        {restoredContext && (
+          <div style={{
+            marginTop: tokens.spacing.md,
+            padding: tokens.spacing.lg,
+            background: 'linear-gradient(135deg, #E3FCEF 0%, #DCFFF1 100%)',
+            borderRadius: tokens.radius.lg,
+            border: `2px solid ${tokens.colors.successBold}`,
+            animation: 'fadeIn 0.3s ease',
+          }}>
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: tokens.spacing.md,
+            }}>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: tokens.spacing.sm,
+                fontWeight: '600',
+                color: tokens.colors.success,
+              }}>
+                <span>📝</span>
+                <span>Your Restored Notes</span>
+              </div>
+              <button
+                onClick={() => setRestoredContext(null)}
+                style={{
+                  background: 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '18px',
+                  opacity: 0.6,
+                }}
+                title="Dismiss"
+              >
+                ✕
+              </button>
+            </div>
+            
+            {restoredContext.notes && (
+              <div style={{
+                background: 'white',
+                padding: tokens.spacing.md,
+                borderRadius: tokens.radius.md,
+                marginBottom: tokens.spacing.sm,
+                fontSize: '14px',
+                lineHeight: '1.5',
+                color: tokens.colors.text,
+                border: `1px solid ${tokens.colors.border}`,
+              }}>
+                <strong>Notes:</strong><br/>
+                {restoredContext.notes}
+              </div>
+            )}
+            
+            <div style={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: tokens.spacing.sm,
+              fontSize: '12px',
+              color: tokens.colors.textSubtle,
+            }}>
+              {restoredContext.issueKey && (
+                <span style={{
+                  background: 'white',
+                  padding: '4px 8px',
+                  borderRadius: tokens.radius.sm,
+                }}>
+                  🎫 Issue: {restoredContext.issueKey}
+                </span>
+              )}
+              {restoredContext.savedAt && (
+                <span style={{
+                  background: 'white',
+                  padding: '4px 8px',
+                  borderRadius: tokens.radius.sm,
+                }}>
+                  🕐 Saved: {new Date(restoredContext.savedAt).toLocaleString()}
+                </span>
+              )}
+              {restoredContext.flowDuration > 0 && (
+                <span style={{
+                  background: 'white',
+                  padding: '4px 8px',
+                  borderRadius: tokens.radius.sm,
+                }}>
+                  ⏱️ Flow time: {Math.round(restoredContext.flowDuration)}m
+                </span>
+              )}
+            </div>
+            
+            <div style={{
+              marginTop: tokens.spacing.md,
+              padding: tokens.spacing.sm,
+              background: 'rgba(0, 135, 90, 0.1)',
+              borderRadius: tokens.radius.sm,
+              fontSize: '13px',
+              color: tokens.colors.success,
+              textAlign: 'center',
+            }}>
+              ✨ Context restored! You saved ~23 minutes of recovery time.
+            </div>
+          </div>
         )}
       </section>
       
