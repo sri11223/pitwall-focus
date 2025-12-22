@@ -56,7 +56,7 @@ jobs:
           cache: 'npm'
 
       - name: 📚 Install dependencies
-        run: npm ci
+        run: npm install
 
       - name: 🔍 ESLint Check
         run: npm run lint --if-present
@@ -90,7 +90,7 @@ jobs:
           cache: 'npm'
 
       - name: 📚 Install dependencies
-        run: npm ci
+        run: npm install
 
       - name: 🔒 Security Audit
         run: |
@@ -122,7 +122,7 @@ jobs:
           cache: 'npm'
 
       - name: 📚 Install dependencies
-        run: npm ci
+        run: npm install
 
       - name: 🧪 Run tests with coverage
         run: npm test -- --coverage --passWithNoTests
@@ -145,19 +145,19 @@ jobs:
           cache: 'npm'
 
       - name: 📚 Install root dependencies
-        run: npm ci
+        run: npm install
 
       - name: 🏗️ Build Issue Panel
         working-directory: static/issue-panel
         run: |
-          npm ci
+          npm install
           npm run build --if-present
         continue-on-error: true
 
       - name: 🏗️ Build Dashboard
         working-directory: static/dashboard
         run: |
-          npm ci
+          npm install
           npm run build --if-present
         continue-on-error: true
 
