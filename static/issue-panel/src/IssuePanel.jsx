@@ -5,7 +5,7 @@
  * Smooth animations, micro-interactions, and premium feel
  */
 import React, { useState, useEffect, useCallback } from 'react';
-import { invoke } from '@forge/bridge';
+import { invoke, view } from '@forge/bridge';
 
 // ============================================================================
 // DESIGN TOKENS - Atlassian-inspired professional palette
@@ -187,6 +187,22 @@ function IssuePanel() {
   const [showAiTest, setShowAiTest] = useState(false);
   const [restoredContext, setRestoredContext] = useState(null); // NEW: Show restored context
   const [contextNotes, setContextNotes] = useState(''); // NEW: Notes to save with context
+  const [currentIssueKey, setCurrentIssueKey] = useState(null); // Issue key from context
+  
+  // Get issue key from Forge context on mount
+  useEffect(() => {
+    const getIssueContext = async () => {
+      try {
+        const context = await view.getContext();
+        if (context?.extension?.issue?.key) {
+          setCurrentIssueKey(context.extension.issue.key);
+        }
+      } catch (err) {
+        console.log('Could not get issue context:', err);
+      }
+    };
+    getIssueContext();
+  }, []);
   
   // Toast notifications
   const showToast = (message, type = 'success') => {
@@ -240,9 +256,15 @@ function IssuePanel() {
   const handleSaveContext = async () => {
     setActionLoading('save');
     try {
-      const result = await invoke('saveContext', { notes: contextNotes });
+      const result = await invoke('saveContext', { 
+        notes: contextNotes,
+        issueKey: currentIssueKey, // Pass the current issue key to fetch details
+      });
       if (result.success) {
-        showToast('💾 Context saved successfully!');
+        const msg = result.captured?.commentsCount > 0 
+          ? `💾 Saved! Captured ${result.captured.commentsCount} comments from this issue.`
+          : '💾 Context saved successfully!';
+        showToast(msg);
         setContextNotes(''); // Clear notes after saving
         await loadStatus();
       } else {
@@ -602,7 +624,7 @@ function IssuePanel() {
                 color: tokens.colors.success,
               }}>
                 <span>📝</span>
-                <span>Your Restored Notes</span>
+                <span>Your Restored Context</span>
               </div>
               <button
                 onClick={() => setRestoredContext(null)}
@@ -619,6 +641,27 @@ function IssuePanel() {
               </button>
             </div>
             
+            {/* Issue Details - Auto-captured */}
+            {restoredContext.issueDetails && (
+              <div style={{
+                background: 'white',
+                padding: tokens.spacing.md,
+                borderRadius: tokens.radius.md,
+                marginBottom: tokens.spacing.sm,
+                border: `1px solid ${tokens.colors.border}`,
+              }}>
+                <div style={{ fontWeight: '600', color: tokens.colors.text, marginBottom: '8px' }}>
+                  🎫 {restoredContext.issueDetails.key}: {restoredContext.issueDetails.summary}
+                </div>
+                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', fontSize: '12px', color: tokens.colors.textSubtle }}>
+                  <span>Status: <strong>{restoredContext.issueDetails.status}</strong></span>
+                  <span>Priority: <strong>{restoredContext.issueDetails.priority}</strong></span>
+                  <span>Assignee: <strong>{restoredContext.issueDetails.assignee}</strong></span>
+                </div>
+              </div>
+            )}
+            
+            {/* Your Notes */}
             {restoredContext.notes && (
               <div style={{
                 background: 'white',
@@ -630,8 +673,38 @@ function IssuePanel() {
                 color: tokens.colors.text,
                 border: `1px solid ${tokens.colors.border}`,
               }}>
-                <strong>Notes:</strong><br/>
-                {restoredContext.notes}
+                <strong>📋 Your Notes:</strong><br/>
+                <span style={{ whiteSpace: 'pre-wrap' }}>{restoredContext.notes}</span>
+              </div>
+            )}
+            
+            {/* Recent Comments - Auto-captured */}
+            {restoredContext.recentComments && restoredContext.recentComments.length > 0 && (
+              <div style={{
+                background: 'white',
+                padding: tokens.spacing.md,
+                borderRadius: tokens.radius.md,
+                marginBottom: tokens.spacing.sm,
+                border: `1px solid ${tokens.colors.border}`,
+              }}>
+                <strong style={{ color: tokens.colors.text }}>💬 Recent Comments (Auto-captured):</strong>
+                <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {restoredContext.recentComments.map((comment, idx) => (
+                    <div key={idx} style={{
+                      padding: '8px',
+                      background: tokens.colors.backgroundSunken,
+                      borderRadius: tokens.radius.sm,
+                      fontSize: '13px',
+                    }}>
+                      <div style={{ fontWeight: '500', color: tokens.colors.text, marginBottom: '4px' }}>
+                        {comment.author}
+                      </div>
+                      <div style={{ color: tokens.colors.textSubtle, lineHeight: '1.4' }}>
+                        {comment.body?.substring(0, 200)}{comment.body?.length > 200 ? '...' : ''}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
             
@@ -641,16 +714,8 @@ function IssuePanel() {
               gap: tokens.spacing.sm,
               fontSize: '12px',
               color: tokens.colors.textSubtle,
+              marginBottom: tokens.spacing.sm,
             }}>
-              {restoredContext.issueKey && (
-                <span style={{
-                  background: 'white',
-                  padding: '4px 8px',
-                  borderRadius: tokens.radius.sm,
-                }}>
-                  🎫 Issue: {restoredContext.issueKey}
-                </span>
-              )}
               {restoredContext.savedAt && (
                 <span style={{
                   background: 'white',
@@ -672,7 +737,6 @@ function IssuePanel() {
             </div>
             
             <div style={{
-              marginTop: tokens.spacing.md,
               padding: tokens.spacing.sm,
               background: 'rgba(0, 135, 90, 0.1)',
               borderRadius: tokens.radius.sm,

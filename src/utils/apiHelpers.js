@@ -84,6 +84,58 @@ export async function getJiraIssue(issueKey) {
 }
 
 /**
+ * Get Jira issue comments (most recent)
+ * @param {string} issueKey - Issue key (e.g., "PROJ-123")
+ * @param {number} maxResults - Maximum comments to return
+ * @returns {Promise<Array>} Array of comments
+ */
+export async function getIssueComments(issueKey, maxResults = 5) {
+  try {
+    const response = await api.asUser().requestJira(
+      route`/rest/api/3/issue/${issueKey}/comment?maxResults=${maxResults}&orderBy=-created`
+    );
+    
+    if (!response.ok) {
+      console.error('[PitWall] getIssueComments failed:', response.status);
+      return [];
+    }
+    
+    const data = await response.json();
+    return (data.comments || []).map(comment => ({
+      id: comment.id,
+      author: comment.author?.displayName || 'Unknown',
+      body: extractTextFromADF(comment.body),
+      created: comment.created,
+    }));
+  } catch (error) {
+    console.error('[PitWall] getIssueComments error:', error);
+    return [];
+  }
+}
+
+/**
+ * Extract plain text from Atlassian Document Format (ADF)
+ * @param {Object} adf - ADF document object
+ * @returns {string} Plain text
+ */
+function extractTextFromADF(adf) {
+  if (!adf || !adf.content) return '';
+  
+  let text = '';
+  const extractText = (node) => {
+    if (node.type === 'text' && node.text) {
+      text += node.text;
+    }
+    if (node.content) {
+      node.content.forEach(extractText);
+    }
+  };
+  
+  adf.content.forEach(extractText);
+  return text.trim();
+}
+
+/**
  * Get Jira issue changelog for activity detection
  * @param {string} issueKey - Issue key
  * @returns {Promise<Array>} Changelog entries

@@ -270,7 +270,7 @@ resolver.define('toggleFlow', async ({ payload, context }) => {
 });
 
 /**
- * Save current work context
+ * Save current work context - automatically captures issue details and comments
  */
 resolver.define('saveContext', async ({ payload, context }) => {
   try {
@@ -281,7 +281,33 @@ resolver.define('saveContext', async ({ payload, context }) => {
     // Get current flow state
     const flowState = await getFlowState(userId);
     
-    // Create context object
+    // Auto-fetch issue details if issueKey provided
+    let issueDetails = null;
+    let recentComments = [];
+    
+    if (issueKey) {
+      try {
+        // Dynamically import to avoid circular dependencies
+        const { getJiraIssue, getIssueComments } = await import('../utils/apiHelpers.js');
+        
+        // Fetch issue details
+        const issue = await getJiraIssue(issueKey);
+        issueDetails = {
+          key: issueKey,
+          summary: issue.fields?.summary || '',
+          status: issue.fields?.status?.name || '',
+          priority: issue.fields?.priority?.name || '',
+          assignee: issue.fields?.assignee?.displayName || 'Unassigned',
+        };
+        
+        // Fetch recent comments
+        recentComments = await getIssueComments(issueKey, 3);
+      } catch (err) {
+        console.log('[PitWall] Could not fetch issue details:', err.message);
+      }
+    }
+    
+    // Create comprehensive context object
     const contextData = {
       savedAt: new Date().toISOString(),
       userId,
@@ -289,16 +315,23 @@ resolver.define('saveContext', async ({ payload, context }) => {
       issueKey: issueKey || null,
       notes: notes || '',
       reason: 'Manual save before interruption',
+      // Auto-captured data
+      issueDetails,
+      recentComments,
     };
     
     await saveContext(userId, contextData);
     
-    console.log('[PitWall] 💾 Context saved for user:', userId);
+    console.log('[PitWall] 💾 Context saved for user:', userId, 'with', recentComments.length, 'comments');
     
     return {
       success: true,
-      message: '💾 Context saved! You can restore it after handling the interruption.',
+      message: '💾 Context saved! Issue details and comments captured.',
       savedAt: contextData.savedAt,
+      captured: {
+        hasIssueDetails: !!issueDetails,
+        commentsCount: recentComments.length,
+      },
     };
   } catch (error) {
     console.error('[PitWall] saveContext error:', error);
