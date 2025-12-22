@@ -458,7 +458,7 @@ function IssuePanel() {
         </div>
         
         <div style={styles.buttonGroup}>
-          {flowState !== 'active' ? (
+          {flowState === 'idle' ? (
             <button
               style={{
                 ...styles.button.primary,
