@@ -146,6 +146,12 @@ jobs:
           npm install --legacy-peer-deps
           npm run build --if-present
 
+      - name: ⚙️ Configure Forge Analytics
+        run: forge settings set usage-analytics false
+        env:
+          FORGE_EMAIL: ${{ secrets.FORGE_EMAIL }}
+          FORGE_API_TOKEN: ${{ secrets.FORGE_API_TOKEN }}
+
       - name: 🚀 Deploy to Staging
         run: forge deploy --environment staging --non-interactive
         env:
