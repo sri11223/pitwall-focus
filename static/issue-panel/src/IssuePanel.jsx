@@ -366,6 +366,7 @@ function IssuePanel() {
   // ============================================================================
   const {
     isInFlow,
+    isSessionActive = false, // NEW: true when session started (even during building phase)
     duration = 0,
     blockedCount = 0,
     todayFlowFormatted = '0m',
@@ -377,8 +378,9 @@ function IssuePanel() {
   const dollarValue = Math.round((totalTimeSaved / 60) * 60);
   const time = formatDuration(duration);
   
-  // Flow state
-  const flowState = isInFlow ? 'active' : duration > 0 ? 'building' : 'idle';
+  // Flow state - use isSessionActive to determine if session is running
+  // idle: no session | building: session active but < 2min | active: session active and >= 2min
+  const flowState = isSessionActive ? (isInFlow ? 'active' : 'building') : 'idle';
   
   // ============================================================================
   // RENDER: Main UI

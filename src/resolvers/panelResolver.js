@@ -134,6 +134,7 @@ resolver.define('getFlowStatus', async ({ context, payload }) => {
       success: true,
       data: {
         isInFlow,
+        isSessionActive: flowState?.session?.isActive || false, // NEW: Session started but not yet in deep flow
         status,
         statusColor: isInFlow ? COLORS.flowActive : COLORS.neutral,
         duration,
