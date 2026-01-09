@@ -30,7 +30,7 @@
     "@google/generative-ai": "^0.21.0"
   },
   "devDependencies": {
-    "@forge/cli": "^10.0.0",
+    "@forge/cli": "^12.13.0",
     "@forge/lint": "^4.0.0",
     "eslint": "^8.56.0",
     "jest": "^29.7.0"
